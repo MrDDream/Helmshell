@@ -8,7 +8,7 @@
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 LABEL org.opencontainers.image.title="Helmshell" \
-      org.opencontainers.image.description="Self-hosted web console to drive your Linux server and AI coding agents (Claude Code, Codex) from the browser" \
+      org.opencontainers.image.description="Self-hosted web console to drive your Linux server and AI coding agents (Claude Code, Codex, Antigravity) from the browser" \
       org.opencontainers.image.source="https://github.com/MrDDream/Helmshell" \
       org.opencontainers.image.url="https://github.com/MrDDream/Helmshell" \
       org.opencontainers.image.licenses="MIT"

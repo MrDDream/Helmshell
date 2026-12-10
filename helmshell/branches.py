@@ -95,12 +95,15 @@ def list_copies(slug):
         code, last = projects.git(x["path"], "log", "-1", "--format=%ct\t%s")
         when, subject = (last.split("\t", 1) + [""])[:2] if code == 0 and last else ("0", "")
         st = claude.repo_state(slug, b)
-        cx = claude.repo_state(slug, b, agent="codex")
+        # Sessions des autres agents sur cette copie : {agent: {session, alive, tmux, status}}
+        others = {}
+        for aid in claude.REPO_AGENTS[1:]:
+            o = claude.repo_state(slug, b, agent=aid)
+            others[aid] = {"session": o["exists"], "alive": o["alive"], "tmux": o["name"], "status": o.get("status", "")}
         out.append({"branch": b, "path": x["path"], "changes": changes, "ahead": ahead, "behind": behind,
                     "base": main, "when": int(when) if when.isdigit() else 0, "subject": subject,
                     "session": st["exists"], "claude": st["claude"], "status": st.get("status", ""),
-                    "tmux": st["name"], "codex_session": cx["exists"], "codex": cx["alive"],
-                    "codex_tmux": cx["name"], "codex_status": cx.get("status", "")})
+                    "tmux": st["name"], "agents": others})
     return out
 
 

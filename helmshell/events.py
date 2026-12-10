@@ -62,17 +62,20 @@ def _notify_transitions(sessions, task_list, repos=()):
             notify.send(_("{name} : Claude s'est arrêté", name=s["name"]),
                         _("Code de sortie {code}", code=s.get("exit_code")),
                         click=link, priority=3, tags=["warning"])
-    # L'agent a fini de travailler dans le terminal d'un projet (busy -> idle) ; Codex attend une validation.
+    # L'agent a fini de travailler dans le terminal d'un projet (busy -> idle) ; un autre agent que Claude
+    # (Codex, Antigravity) attend une validation, lue à l'écran de son TUI.
     # (Les questions de Claude passent par ses hooks, plus haut.)
-    from . import config
+    from . import agents, config
     now = time.time()
     for key, r in cur["r"].items():
         before = _prev.get("r", {}).get(key, {})
         slug = key
-        codex = (r.get("agent") or "claude") == "codex"
-        who = "Codex" if codex else "Claude"
+        aid = r.get("agent") or "claude"
+        ag = agents.AGENTS.get(aid) or agents.AGENTS["claude"]
+        other = ag.id != "claude"
+        who = ag.short
         click = (f"{base}/#/projets/{r['slug']}/claude?" + "&".join(
-            ([f"branche={r['branch']}"] if r.get("branch") else []) + (["agent=codex"] if codex else []))).rstrip("?") \
+            ([f"branche={r['branch']}"] if r.get("branch") else []) + ([f"agent={ag.id}"] if other else []))).rstrip("?") \
             if base else ""
         if r.get("status") == "busy" and before.get("status") != "busy":
             _busy_since[slug] = now
@@ -82,9 +85,9 @@ def _notify_transitions(sessions, task_list, repos=()):
             notify.send(_("{name} : {agent} a terminé", name=r["name"], agent=who),
                         _("{agent} attend la suite dans le terminal du projet.", agent=who),
                         click=click, tags=["white_check_mark"])
-        if (codex and r.get("status") == "waiting" and r.get("claude")
+        if (other and r.get("status") == "waiting" and r.get("claude")
                 and (before.get("status") != "waiting" or before.get("question") != r.get("question"))):
-            notify.send(_("{name} : Codex attend ta validation", name=r["name"]),
+            notify.send(_("{name} : {agent} attend ta validation", name=r["name"], agent=who),
                         r.get("question") or _("Validation demandée"), click=click, priority=4, tags=["question"])
     for tid, t in cur["t"].items():
         before = _prev["t"].get(tid)

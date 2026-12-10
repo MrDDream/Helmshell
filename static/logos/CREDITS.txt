@@ -15,4 +15,7 @@ Provenance des logos
   - web : dessin original de Helmshell (licence du projet).
 - codex.svg : logo OpenAI de Simple Icons 15.22.0 (https://simpleicons.org, CC0 1.0 ; dernière version qui le
   contient), attribut fill="#000000" ajouté. OpenAI et Codex sont des marques d'OpenAI.
+- antigravity.svg : logo Antigravity (couleur) de LobeHub Icons 1.107.0 (@lobehub/icons-static-svg,
+  https://github.com/lobehub/lobe-icons, licence MIT), attributs de taille et de style retirés.
+  Google et Antigravity sont des marques de Google LLC.
 Les marques restent la propriété de leurs détenteurs ; les logos servent uniquement à les identifier.

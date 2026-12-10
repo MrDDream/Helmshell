@@ -196,15 +196,21 @@ def send(slug, text=None, key=None):
 # interactif. On peut s'y attacher depuis l'onglet Claude (ou en SSH) et activer Remote
 # Control à la volée avec la commande /remote-control.
 #
-# Codex (OpenAI) a sa propre session par projet, à côté : « codex-<projet> » (« codex-<projet>@<branche> »
-# pour la copie d'une branche). Les fonctions repo_* prennent `agent="claude"` (défaut) ou "codex".
-# Pour Codex : pas de Remote Control ni de lien claude.ai ; son état (travaille, attend une validation) est lu
-# à l'écran du TUI.
+# Les autres agents du registre (Codex, Antigravity) ont chacun leur session par projet, à côté :
+# « codex-<projet> », « agy-<projet> » (« …@<branche> » pour la copie d'une branche). Les fonctions repo_*
+# prennent `agent="claude"` (défaut) ou l'identifiant d'un autre agent. Pour eux : pas de Remote Control ni
+# de lien claude.ai ; leur état (travaille, attend une validation) est lu à l'écran du TUI.
 
 SHELLS = {"bash", "zsh", "sh", "dash", "fish", "-bash", "-zsh", "login"}
-RESERVED = ("claude-", "tache-", "helmshell-", "codex-")
-CODEX_PREFIX = "codex-"
-REPO_AGENTS = ("claude", "codex")
+
+
+def _registry():
+    from . import agents
+    return agents.AGENTS
+
+
+REPO_AGENTS = tuple(_registry())
+RESERVED = ("claude-", "tache-", "helmshell-") + tuple(a.tmux_prefix for a in _registry().values() if a.tmux_prefix)
 
 
 def _agent_id(agent):
@@ -215,13 +221,14 @@ def _agent_id(agent):
 
 
 def _label(agent):
-    return "Codex" if agent == "codex" else "Claude"
+    return _registry()[agent].short
 
 
 def repo_session(slug, agent="claude"):
     name = tmux_slug(slug)
-    if _agent_id(agent) == "codex":
-        return CODEX_PREFIX + name
+    agent = _agent_id(agent)
+    if agent != "claude":
+        return _registry()[agent].tmux_prefix + name
     # Préfixes réservés aux sessions de Helmshell : « claude-x » devient « depot-claude-x », et un projet
     # appelé « depot-… » prend aussi le préfixe (sinon les deux auraient la même session).
     return "depot-" + name if name.startswith(RESERVED + ("depot-",)) else name
@@ -286,14 +293,15 @@ def repo_state(slug, branch=None, agent="claude"):
         created = 0
     # L'agent tourne au premier plan du volet (le shell lui laisse le terminal : contrôle de tâches)
     alive = bool(cmd) and cmd not in SHELLS
-    if agent == "codex":
+    if agent != "claude":
         # État lu à l'écran du TUI (travaille, attend une validation, au repos), contexte lu dans sa session
-        from . import codex
+        ag = _registry()[agent]
+        path = _where(slug, branch, agent)[1]
         status, question = "", ""
         if alive:
             code, out = _tmux("capture-pane", "-p", "-J", "-t", f"={name}:")
-            status, question = codex.screen_state(out if code == 0 else "")
-        ctx = codex.session_context(_where(slug, branch, agent)[1], created - 5) if alive else None
+            status, question = ag.live_status(path, created - 5, out if code == 0 else "")
+        ctx = ag.session_context(path, created - 5) if alive else None
         return {"exists": True, "name": name, "branch": branch, "agent": agent, "claude": alive, "alive": alive,
                 "command": cmd, "created": created, "url": "", "rc": False, "status": status,
                 "question": question, "since": 0, "context": ctx}
@@ -359,20 +367,16 @@ def _claude_cmd(slug, rc=False, mode=None, cont=False, branch=None):
     return cmd
 
 
-def _codex_cmd(slug, mode=None, cont=False, branch=None, resume_id=None):
-    from . import agents, codex
-    agents.require("codex")
-    path = _where(slug, branch, "codex")[1]
-    # `codex resume --last` sans session interactive passée dans ce dossier s'arrête sur une erreur :
-    # on démarre alors une session neuve.
-    if cont and not codex.has_interactive(path):
-        cont = False
-    return codex.cmd_interactive(path, mode, cont, resume_id)
+def _other_cmd(slug, agent, mode=None, cont=False, branch=None, resume_id=None):
+    """Commande du TUI d'un agent autre que Claude (Codex, Antigravity)."""
+    from . import agents
+    ag = agents.require(agent)
+    return ag.interactive_cmd(_where(slug, branch, agent)[1], mode, cont, resume_id)
 
 
 def _agent_cmd(slug, agent="claude", rc=False, mode=None, cont=False, branch=None):
-    if agent == "codex":
-        return _codex_cmd(slug, mode, cont, branch)
+    if agent != "claude":
+        return _other_cmd(slug, agent, mode, cont, branch)
     return _claude_cmd(slug, rc, mode, cont, branch)
 
 
@@ -408,8 +412,9 @@ def repo_ensure(slug, rc=False, mode=None, cont=False, branch=None, agent="claud
     # le shell du projet (et la commande dans l'historique), et tmux voit l'agent au premier plan.
     _new_shell(slug, branch, agent)
     _type(name, cmd)
-    if agent == "codex":
-        log_activity(_("Codex lancé dans tmux « {name} » ({label})", name=name, label=label), "claude", slug)
+    if agent != "claude":
+        log_activity(_("{agent} lancé dans tmux « {name} » ({label})", agent=_label(agent), name=name, label=label),
+                     "claude", slug)
     elif rc:
         log_activity(_("Claude lancé dans tmux « {name} » ({label}) avec Remote Control", name=name, label=label),
                      "claude", slug)
@@ -492,13 +497,14 @@ def preview(slug, lines=8, branch=None, name=None, agent="claude"):
 
 
 def repo_key(slug, branch=None, agent="claude"):
-    """Clé unique d'une session du dépôt : « projet », « projet@branche » ; « codex:… » pour Codex."""
+    """Clé unique d'une session du dépôt : « projet », « projet@branche » ; « codex:… », « antigravity:… » pour
+    les autres agents."""
     key = f"{slug}@{branch}" if branch else slug
-    return "codex:" + key if agent == "codex" else key
+    return key if (agent or "claude") == "claude" else f"{agent}:{key}"
 
 
 def list_repo_sessions(with_preview=False, agent=None):
-    """Sessions « dépôt » ouvertes, des deux agents (`agent` pour n'en garder qu'un)."""
+    """Sessions « dépôt » ouvertes, de tous les agents (`agent` pour n'en garder qu'un)."""
     code, out = _tmux("list-sessions", "-F", "#{session_name}")
     if code != 0:
         return []
@@ -563,22 +569,20 @@ UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 def repo_resume(slug, sid, agent="claude"):
     """Reprend une conversation passée du projet dans sa session tmux."""
-    from . import codex, projects
+    from . import projects
     agent = _agent_id(agent)
-    p = projects.project_dir(slug)
-    if agent == "codex":
-        if not codex.find(p, sid):
-            raise ApiError(_("Conversation introuvable pour ce projet"), 400)
-    elif not UUID_RE.match(sid or "") or not (projects._transcript_dir(slug) / f"{sid}.jsonl").is_file():
+    projects.project_dir(slug)
+    if not _registry()[agent].find(slug, sid):
         raise ApiError(_("Conversation introuvable pour ce projet"), 400)
     st = repo_state(slug, agent=agent)
     name = st["name"]
     if st["exists"] and st["alive"]:
-        if agent == "codex":
-            raise ApiError(_("Codex tourne déjà dans ce projet : ferme-le avant de reprendre une conversation"), 409)
+        if agent != "claude":
+            raise ApiError(_("{agent} tourne déjà dans ce projet : ferme-le avant de reprendre une conversation",
+                             agent=_label(agent)), 409)
         raise ApiError(_("Claude tourne déjà dans ce projet : ferme-le (/exit) avant de reprendre une conversation"), 409)
-    if agent == "codex":
-        cmd = _codex_cmd(slug, resume_id=sid)
+    if agent != "claude":
+        cmd = _other_cmd(slug, agent, resume_id=sid)
     else:
         cmd = _claude_cmd(slug)
         cmd[1:1] = ["--resume", sid]
@@ -599,6 +603,6 @@ def repo_kill(slug, branch=None, log=True, agent="claude"):
 
 
 def repo_kill_all(slug, branch=None, log=True):
-    """Ferme les sessions du dépôt des deux agents (projet ou copie supprimés)."""
+    """Ferme les sessions du dépôt de tous les agents (projet ou copie supprimés)."""
     for agent in REPO_AGENTS:
         repo_kill(slug, branch, log, agent)

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Helmshell · Drive your Linux server from any browser</title>
-<meta name="description" content="Helmshell is a self-hosted web console to drive your Linux server from a browser or a phone: projects, Git, terminals, Claude Code and OpenAI Codex sessions in tmux, Coolify and Dokploy deployments.">
+<meta name="description" content="Helmshell is a self-hosted web console to drive your Linux server from a browser or a phone: projects, Git, terminals, Claude Code, OpenAI Codex and Google Antigravity sessions in tmux, Coolify and Dokploy deployments.">
 <meta name="theme-color" content="#F6F9FC">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://mrddream.github.io/Helmshell/">
@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Helmshell">
 <meta property="og:title" content="Helmshell · Drive your Linux server from any browser">
-<meta property="og:description" content="Self-hosted web console: projects, Git, terminals, Claude Code and OpenAI Codex sessions in tmux, Coolify and Dokploy deployments. Open source, MIT.">
+<meta property="og:description" content="Self-hosted web console: projects, Git, terminals, Claude Code, OpenAI Codex and Google Antigravity sessions in tmux, Coolify and Dokploy deployments. Open source, MIT.">
 <meta property="og:url" content="https://mrddream.github.io/Helmshell/">
 <meta property="og:image" content="https://mrddream.github.io/Helmshell/screens/home-dark.png">
 <meta property="og:image:width" content="1440">
@@ -114,8 +114,8 @@
       <span lang="fr">Pilote ton serveur Linux depuis n'importe quel navigateur ou téléphone.</span>
     </p>
     <p class="lede">
-      <span lang="en">Projects and files, Git, terminals, <strong>Claude Code</strong> and <strong>OpenAI Codex</strong> sessions in tmux, and deployments with <strong>Coolify</strong> or <strong>Dokploy</strong>, in one web console that installs as an app.</span>
-      <span lang="fr">Projets et fichiers, Git, terminaux, sessions <strong>Claude Code</strong> et <strong>OpenAI Codex</strong> dans tmux, et déploiements <strong>Coolify</strong> ou <strong>Dokploy</strong>, dans une seule console web qui s'installe comme une application.</span>
+      <span lang="en">Projects and files, Git, terminals, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong> and <strong>Google Antigravity</strong> sessions in tmux, and deployments with <strong>Coolify</strong> or <strong>Dokploy</strong>, in one web console that installs as an app.</span>
+      <span lang="fr">Projets et fichiers, Git, terminaux, sessions <strong>Claude Code</strong>, <strong>OpenAI Codex</strong> et <strong>Google Antigravity</strong> dans tmux, et déploiements <strong>Coolify</strong> ou <strong>Dokploy</strong>, dans une seule console web qui s'installe comme une application.</span>
     </p>
     <div class="cta">
       <a class="btn primary" data-demo href="demo/?lang=en&amp;theme=light"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span lang="en">Try the live demo</span><span lang="fr">Essayer la démo</span></a>
@@ -133,7 +133,7 @@
     <div class="tabs shot-tabs" role="tablist" data-t-aria-label="Screens|Écrans" aria-label="Screens">
       <button type="button" role="tab" id="tab-home" aria-controls="shot-panel" aria-selected="true" data-view="home" data-alt="Helmshell home screen: items to handle, background tasks and recent projects|Écran d'accueil de Helmshell : éléments à traiter, tâches de fond et projets récents"><span lang="en">Home</span><span lang="fr">Accueil</span></button>
       <button type="button" role="tab" id="tab-project" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="project" data-alt="A project in Helmshell: overview, files, Git, agent, deployment and settings tabs|Un projet dans Helmshell : onglets aperçu, fichiers, Git, agent, déploiement et réglages"><span lang="en">Project</span><span lang="fr">Projet</span></button>
-      <button type="button" role="tab" id="tab-agents" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="agents" data-alt="Agent sessions: Claude Code and Codex terminals of every project|Sessions des agents : terminaux Claude Code et Codex de tous les projets"><span lang="en">Agents</span><span lang="fr">Agents</span></button>
+      <button type="button" role="tab" id="tab-agents" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="agents" data-alt="Agent sessions: Claude Code, Codex and Antigravity terminals of every project|Sessions des agents : terminaux Claude Code, Codex et Antigravity de tous les projets"><span lang="en">Agents</span><span lang="fr">Agents</span></button>
       <button type="button" role="tab" id="tab-git" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="git" data-alt="Git tab: changes, partial commit, branches and history|Onglet Git : modifications, commit partiel, branches et historique"><span lang="en">Git</span><span lang="fr">Git</span></button>
       <button type="button" role="tab" id="tab-deploy" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="deploy" data-alt="Deployments: Coolify or Dokploy applications with status, domains and logs|Déploiements : applications Coolify ou Dokploy avec état, domaines et logs"><span lang="en">Deployments</span><span lang="fr">Déploiements</span></button>
       <button type="button" role="tab" id="tab-settings" aria-controls="shot-panel" aria-selected="false" tabindex="-1" data-view="settings" data-alt="Settings: agents, deployment, Git accounts, notifications, security and appearance|Paramètres : agents, déploiement, comptes Git, notifications, sécurité et apparence"><span lang="en">Settings</span><span lang="fr">Paramètres</span></button>
@@ -154,7 +154,7 @@
         <figcaption class="caption">
           <span data-caption="home"><span lang="en"><b>Home.</b> “To handle”: agent questions, stopped sessions, failed tasks and deployments, uncommitted files. Then background tasks and recent projects.</span><span lang="fr"><b>Accueil.</b> « À traiter » : questions des agents, sessions arrêtées, tâches et déploiements en échec, fichiers non validés. Puis les tâches de fond et les projets récents.</span></span>
           <span data-caption="project" hidden><span lang="en"><b>Project.</b> Overview (rendered README, activity), Files (CodeMirror editor, search, Markdown, images, PDF), Git, Agent, Deployment and Settings.</span><span lang="fr"><b>Projet.</b> Aperçu (README rendu, activité), Fichiers (éditeur CodeMirror, recherche, Markdown, images, PDF), Git, Agent, Déploiement et Réglages.</span></span>
-          <span data-caption="agents" hidden><span lang="en"><b>Agent sessions.</b> The Claude Code and Codex terminals of every project, recent conversations, and resume where you left off.</span><span lang="fr"><b>Sessions des agents.</b> Les terminaux Claude Code et Codex de tous les projets, les conversations récentes, et la reprise là où tu t'étais arrêté.</span></span>
+          <span data-caption="agents" hidden><span lang="en"><b>Agent sessions.</b> The Claude Code, Codex and Antigravity terminals of every project, recent conversations, and resume where you left off.</span><span lang="fr"><b>Sessions des agents.</b> Les terminaux Claude Code, Codex et Antigravity de tous les projets, les conversations récentes, et la reprise là où tu t'étais arrêté.</span></span>
           <span data-caption="git" hidden><span lang="en"><b>Git.</b> Partial commit, branches, parallel branches, history and diff, without leaving the browser.</span><span lang="fr"><b>Git.</b> Commit partiel, branches, branches en parallèle, historique et diff, sans quitter le navigateur.</span></span>
           <span data-caption="deploy" hidden><span lang="en"><b>Deployments.</b> Coolify or Dokploy applications: status, domains, logs, history, deploy / restart / stop.</span><span lang="fr"><b>Déploiements.</b> Applications Coolify ou Dokploy : état, domaines, logs, historique, déployer / redémarrer / arrêter.</span></span>
           <span data-caption="settings" hidden><span lang="en"><b>Settings.</b> Agents, Deployment, Git accounts, Notifications, Security (network access, OIDC, password, 2FA) and Appearance.</span><span lang="fr"><b>Paramètres.</b> Agents, Déploiement, comptes Git, Notifications, Sécurité (accès réseau, OIDC, mot de passe, 2FA) et Apparence.</span></span>
@@ -251,33 +251,40 @@
   <div class="wrap split">
     <div>
       <p class="kicker"><span lang="en">AI coding agents</span><span lang="fr">Agents IA de code</span></p>
-      <h2 id="agents-title"><span lang="en">Claude Code and Codex, side by side</span><span lang="fr">Claude Code et Codex, côte à côte</span></h2>
-      <p class="sub"><span lang="en">Install one or both: choose the agent per project and per task. Helmshell detects <code>claude</code> and <code>codex</code> on its own.</span><span lang="fr">Installe l'un ou les deux : tu choisis l'agent par projet et par tâche. Helmshell détecte <code>claude</code> et <code>codex</code> tout seul.</span></p>
+      <h2 id="agents-title"><span lang="en">Claude Code, Codex and Antigravity, side by side</span><span lang="fr">Claude Code, Codex et Antigravity, côte à côte</span></h2>
+      <p class="sub"><span lang="en">Install one or more: choose the agent per project and per task. Helmshell detects <code>claude</code>, <code>codex</code> and <code>agy</code> on its own.</span><span lang="fr">Installe celui ou ceux que tu veux : tu choisis l'agent par projet et par tâche. Helmshell détecte <code>claude</code>, <code>codex</code> et <code>agy</code> tout seul.</span></p>
       <ul class="checks" role="list">
         <li><span lang="en"><b>Agent tab of each project:</b> a terminal attached to the project's tmux session, with the agent running inside. Optionally resume the last conversation.</span><span lang="fr"><b>Onglet Agent de chaque projet :</b> un terminal attaché à la session tmux du projet, avec l'agent lancé dedans. Reprise de la dernière conversation au choix.</span></li>
         <li><span lang="en"><b>Context used and past conversations</b> at a glance, background tasks next to the live session.</span><span lang="fr"><b>Contexte utilisé et conversations passées</b> d'un coup d'œil, tâches de fond à côté de la session en direct.</span></li>
         <li><span lang="en"><b>Real tmux sessions on the server:</b> attach to the same session over SSH, e.g. <code>tmux attach -t &lt;Project&gt;</code> with a systemd install.</span><span lang="fr"><b>De vraies sessions tmux sur le serveur :</b> rattache-toi à la même session en SSH, par exemple <code>tmux attach -t &lt;Projet&gt;</code> avec une installation systemd.</span></li>
-        <li><span lang="en"><b>Untrusted repositories stay in check:</b> if a repository has its own agent configuration (<code>.claude/settings.json</code>, <code>.mcp.json</code>), Helmshell asks first.</span><span lang="fr"><b>Les dépôts non fiables restent sous contrôle :</b> si un dépôt a sa propre configuration d'agent (<code>.claude/settings.json</code>, <code>.mcp.json</code>), Helmshell demande d'abord.</span></li>
+        <li><span lang="en"><b>Untrusted repositories stay in check:</b> if a repository has its own agent configuration (<code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.codex/config.toml</code>, <code>.agents/</code>), Helmshell asks first.</span><span lang="fr"><b>Les dépôts non fiables restent sous contrôle :</b> si un dépôt a sa propre configuration d'agent (<code>.claude/settings.json</code>, <code>.mcp.json</code>, <code>.codex/config.toml</code>, <code>.agents/</code>), Helmshell demande d'abord.</span></li>
         <li><span lang="en"><b>Claude Code extras:</b> Remote Control (claude.ai link and QR code to follow a session from the Claude app) and plan usage gauges.</span><span lang="fr"><b>En plus avec Claude Code :</b> Remote Control (lien claude.ai et QR code pour suivre une session depuis l'application Claude) et jauges d'utilisation du forfait.</span></li>
       </ul>
     </div>
 
     <div class="panes" aria-hidden="true">
       <div class="pane">
-        <div class="pane-head"><span class="dot claude"></span>Claude Code<span class="pane-proj">~/projects/web-app</span></div>
+        <div class="pane-head"><span class="dot claude"></span>Claude Code<span class="pane-proj">~/web-app</span></div>
         <div class="pane-body">
           <span class="ln w70"></span><span class="ln w45 hl"></span><span class="ln w85"></span><span class="ln w60"></span><span class="ln w30 hl"></span><span class="ln w75"></span>
           <span class="prompt">❯ <i class="caret"></i></span>
         </div>
       </div>
       <div class="pane">
-        <div class="pane-head"><span class="dot codex"></span>Codex<span class="pane-proj">~/projects/api</span></div>
+        <div class="pane-head"><span class="dot codex"></span>Codex<span class="pane-proj">~/api</span></div>
         <div class="pane-body">
           <span class="ln w55"></span><span class="ln w80"></span><span class="ln w40 hl2"></span><span class="ln w65"></span><span class="ln w50"></span>
           <span class="prompt">› <i class="caret"></i></span>
         </div>
       </div>
-      <div class="tmux-bar"><span>tmux</span><span>web-app</span><span>api</span><span class="grow"></span><span>my-server</span></div>
+      <div class="pane">
+        <div class="pane-head"><span class="dot agy"></span>Antigravity<span class="pane-proj">~/docs</span></div>
+        <div class="pane-body">
+          <span class="ln w65"></span><span class="ln w45 hl3"></span><span class="ln w80"></span><span class="ln w50"></span><span class="ln w70"></span>
+          <span class="prompt">› <i class="caret"></i></span>
+        </div>
+      </div>
+      <div class="tmux-bar"><span>tmux</span><span>web-app</span><span>api</span><span>docs</span><span class="grow"></span><span>my-server</span></div>
     </div>
   </div>
 </section>
@@ -371,7 +378,7 @@
         <ol class="steps">
           <li><span lang="en">A <b>Linux server</b> with <b>systemd</b> (Ubuntu, Debian, Fedora…), reachable over SSH, with your normal (non-root) user.</span><span lang="fr">Un <b>serveur Linux</b> avec <b>systemd</b> (Ubuntu, Debian, Fedora…), accessible en SSH, avec ton utilisateur habituel (pas root).</span></li>
           <li><span lang="en"><b>Python 3.10</b> or newer, <b>tmux</b> and <b>git</b>. The installer offers to install them, after asking.</span><span lang="fr"><b>Python 3.10</b> ou plus, <b>tmux</b> et <b>git</b>. L'installateur propose de les installer, après t'avoir demandé.</span></li>
-          <li><span lang="en">At least one <b>AI agent installed and logged in</b>: Claude Code (<code>claude</code> then <code>/login</code>) or OpenAI Codex CLI (<code>codex login</code>).</span><span lang="fr">Au moins un <b>agent IA installé et connecté</b> : Claude Code (<code>claude</code> puis <code>/login</code>) ou OpenAI Codex CLI (<code>codex login</code>).</span></li>
+          <li><span lang="en">At least one <b>AI agent installed and logged in</b>: Claude Code (<code>claude</code> then <code>/login</code>), OpenAI Codex CLI (<code>codex login</code>) or Google Antigravity CLI (<code>agy login</code>).</span><span lang="fr">Au moins un <b>agent IA installé et connecté</b> : Claude Code (<code>claude</code> puis <code>/login</code>), OpenAI Codex CLI (<code>codex login</code>) ou Google Antigravity CLI (<code>agy login</code>).</span></li>
           <li><span lang="en">A <b>local network or a VPN</b> (Tailscale, NetBird, WireGuard) between your devices and the server, and a <b>fixed IP</b> for the server.</span><span lang="fr">Un <b>réseau local ou un VPN</b> (Tailscale, NetBird, WireGuard) entre tes appareils et le serveur, et une <b>IP fixe</b> pour le serveur.</span></li>
         </ol>
         <p class="small"><a href="https://github.com/MrDDream/Helmshell#before-you-start" data-readme="#before-you-start|#avant-de-commencer"><span lang="en">Agent install commands in the README</span><span lang="fr">Commandes d'installation des agents dans le README</span><svg class="i" aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
@@ -479,7 +486,7 @@ sudo loginctl enable-linger $USER   # pour que le service tourne sans session ou
       <a href="https://github.com/MrDDream/Helmshell/blob/main/THIRD_PARTY.md"><span lang="en">Third-party credits</span><span lang="fr">Composants tiers</span></a>
       <a href="https://github.com/MrDDream/Helmshell/security"><span lang="en">Report a vulnerability</span><span lang="fr">Signaler une faille</span></a>
     </nav>
-    <p class="f-legal"><span lang="en">Helmshell is an independent project, not affiliated with Anthropic or OpenAI. Claude and Claude Code are trademarks of Anthropic; OpenAI and Codex are trademarks of OpenAI. Coolify and Dokploy belong to their respective owners.</span><span lang="fr">Helmshell est un projet indépendant, sans lien avec Anthropic ni OpenAI. Claude et Claude Code sont des marques d'Anthropic ; OpenAI et Codex sont des marques d'OpenAI. Coolify et Dokploy appartiennent à leurs détenteurs respectifs.</span></p>
+    <p class="f-legal"><span lang="en">Helmshell is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude and Claude Code are trademarks of Anthropic; OpenAI and Codex are trademarks of OpenAI; Google and Antigravity are trademarks of Google LLC. Coolify and Dokploy belong to their respective owners.</span><span lang="fr">Helmshell est un projet indépendant, sans lien avec Anthropic, OpenAI ni Google. Claude et Claude Code sont des marques d'Anthropic ; OpenAI et Codex sont des marques d'OpenAI ; Google et Antigravity sont des marques de Google LLC. Coolify et Dokploy appartiennent à leurs détenteurs respectifs.</span></p>
   </div>
 </footer>
 </body>

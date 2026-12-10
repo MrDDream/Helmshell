@@ -360,7 +360,8 @@ const MODES = [
 const modeLabel = (m, a = 'claude') => (agentModes(a).find((x) => x.id === m) || MODES.find((x) => x.id === m) || {}).label || m || '';
 
 /* ---------------------------------------------------------- agents de code */
-// Claude Code et Codex côte à côte : /api/agents dit lesquels sont installés, et leurs modes de permission.
+// Claude Code, Codex et Antigravity côte à côte : /api/agents dit lesquels sont installés, et leurs modes de permission.
+// Claude Code est l'agent de référence (Remote Control, hooks) ; les autres ont leur état lu à l'écran du TUI.
 let agentsInfo = null;
 async function loadAgents(force = false) {
   if (!agentsInfo || force) {
@@ -368,13 +369,19 @@ async function loadAgents(force = false) {
   }
   return agentsInfo;
 }
-const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex' };
-const agentId = (a) => (a === 'codex' ? 'codex' : 'claude');
-const agentShort = (a) => (agentId(a) === 'codex' ? 'Codex' : 'Claude');
+// Agents connus, dans l'ordre du serveur (noms affichés avant la réponse de /api/agents)
+const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const AGENT_IDS = Object.keys(AGENT_LABELS);
+const agentId = (a) => (AGENT_IDS.includes(a) ? a : 'claude');
+const agentShort = (a) => AGENT_SHORT[agentId(a)];
+// Agent autre que Claude Code : pas de Remote Control, état (travaille, attend une validation) lu à l'écran
+const isOther = (a) => agentId(a) !== 'claude';
+const permTitle = (a) => ({ codex: t('Permissions de Codex'), antigravity: t('Permissions d’Antigravity') }[agentId(a)] || t('Permissions de Claude'));
 // Logo d'un agent ; celui de Codex est noir : inversé en thème sombre (et sur les fonds de terminal, par le CSS)
-const agentLogo = (a, size = 18, cls = '') => `<img class="alogo${agentId(a) === 'codex' ? ' alogo-codex inv-dark' : ''}${cls ? ` ${cls}` : ''}" src="/logos/${agentId(a)}.svg" alt="" width="${size}" height="${size}">`;
+const agentLogo = (a, size = 18, cls = '') => `<img class="alogo alogo-${agentId(a)}${agentId(a) === 'codex' ? ' inv-dark' : ''}${cls ? ` ${cls}` : ''}" src="/logos/${agentId(a)}.svg" alt="" width="${size}" height="${size}">`;
 const agentDef = (a) => (agentsInfo?.agents || []).find((x) => x.id === agentId(a)) || null;
-const codexOn = () => !!agentDef('codex')?.available;
+const agentOn = (a) => !!agentDef(a)?.available;
 const availableAgents = () => (agentsInfo?.agents || []).filter((x) => x.available).map((x) => x.id);
 function agentModes(a) {
   const d = agentDef(a);
@@ -385,16 +392,16 @@ async function agentDefaultMode(a) { return agentId(a) === 'claude' ? defaultMod
 // Dernier agent choisi dans l'onglet Agents d'un projet (mémorisé sur cet appareil)
 const agentPref = (slug) => { try { return agentId(localStorage.getItem(`helmshell.agent.${slug}`)); } catch (_) { return 'claude'; } };
 const setAgentPref = (slug, a) => { try { localStorage.setItem(`helmshell.agent.${slug}`, agentId(a)); } catch (_) { /* rien */ } };
-// Session Codex ouverte pour ce projet (flux direct, sinon dernier aperçu)
-const codexSessionOf = (slug) => (liveState()?.repos || overview?.repos || []).some((r) => r.slug === slug && r.agent === 'codex');
+// Session de cet agent ouverte pour ce projet (flux direct, sinon dernier aperçu)
+const agentSessionOf = (slug, a) => (liveState()?.repos || overview?.repos || []).some((r) => r.slug === slug && r.agent === a);
 // Claude Code installé ? (vrai tant que /api/agents n'a pas répondu, comme avant)
 const claudeOn = () => (agentsInfo?.agents?.length ? !!agentDef('claude')?.available : true);
-// IA installées sur le serveur, Claude Code et/ou Codex : chacune indépendante, elles cohabitent
+// IA installées sur le serveur (Claude Code, Codex, Antigravity) : chacune indépendante, elles cohabitent
 const aiAgents = () => { const l = availableAgents(); return l.length ? l : ['claude']; };
 // Sessions d'IA ouvertes dans un projet (agent au premier plan de son terminal tmux)
 const agentReposOf = (slug) => (liveState()?.repos || overview?.repos || []).filter((r) => r.slug === slug && r.claude);
-// Libellé du bouton d'ouverture : l'IA installée, ou « Ouvrir IA » quand les deux le sont (choix dans une fenêtre)
-const openAiLabel = (list = aiAgents()) => (list.length > 1 ? t('Ouvrir IA') : list[0] === 'codex' ? t('Ouvrir Codex') : t('Ouvrir Claude'));
+// Libellé du bouton d'ouverture : l'IA installée, ou « Ouvrir IA » quand plusieurs le sont (choix dans une fenêtre)
+const openAiLabel = (list = aiAgents()) => (list.length > 1 ? t('Ouvrir IA') : isOther(list[0]) ? t('Ouvrir {agent}', { agent: agentShort(list[0]) }) : t('Ouvrir Claude'));
 // Petits logos des IA ouvertes dans un projet, avec leur état en info-bulle
 const agentMinis = (slug) => agentReposOf(slug).filter((r) => !r.branch).map((r) => { const st = repoStatus(r); return `<span class="mini ${st.cls === 'warn' ? 'warn' : 'ok'} amini" title="${esc(`${agentShort(r.agent)} : ${st.short}`)}">${agentLogo(r.agent, 14)}${esc(agentShort(r.agent))}</span>`; }).join('');
 // Fenêtre « Quelle IA ouvrir ? » : une tuile par IA installée, avec son état dans ce projet. Renvoie l'agent ou null.
@@ -422,7 +429,7 @@ function chooseAgent(slug, name) {
     ($(`[data-agent="${pref}"]`, d) || $('[data-agent]', d))?.focus();
   });
 }
-// Ouvre une IA sur un projet depuis n'importe quelle page : choix si les deux sont installées, terminal si elle
+// Ouvre une IA sur un projet depuis n'importe quelle page : choix si plusieurs sont installées, terminal si elle
 // est déjà ouverte, sinon fenêtre de lancement
 async function openAi(slug, name) {
   await loadAgents();
@@ -541,7 +548,7 @@ function renderShell() {
     <div class="content">
       <div class="topbar">
         <button type="button" class="cmdk" id="cmdk">${ic('search', 22, 2)}<span class="grow ellipsis">${t('Rechercher un projet, une page, une action')}</span><kbd>Ctrl K</kbd></button>
-        <div class="ai-chips" id="ai-chips">${['claude', 'codex'].map(usageChip).join('')}</div>
+        <div class="ai-chips" id="ai-chips">${AGENT_IDS.map(usageChip).join('')}</div>
         <div class="health" id="health" aria-label="${t('État du serveur')}"></div>
         <button type="button" class="avatar" id="avatar" aria-label="${t('Compte et apparence')}">${esc((window.__user || 'A').slice(0, 1).toUpperCase())}</button>
       </div>
@@ -651,24 +658,30 @@ function drawHealth(st) {
 // Favicon (gouvernail Helmshell) avec une pastille quand quelque chose attend une réponse
 const FAVICON = (badge) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="28" fill="#E3EEF8"/><g stroke="#1F4E79" stroke-linecap="round"><path d="M60 16L60 104M16 60L104 60M29 29L91 91M91 29L29 91" stroke-width="9"/><circle cx="60" cy="60" r="27" fill="none" stroke-width="11"/></g><circle cx="60" cy="60" r="11" fill="#D97757"/>${badge ? '<circle cx="96" cy="24" r="22" fill="#F2B84B" stroke="#0E1014" stroke-width="5"/>' : ''}</svg>`)}`;
 
-/* Boutons d'utilisation de la barre du haut, un par IA installée (Claude Code, Codex) : limite la plus
-   proche de son plafond dans un anneau, détail dans une petite fenêtre */
-const USAGE = { claude: { url: '/api/claude/usage', data: null }, codex: { url: '/api/codex/usage', data: null } };
-const usageTitle = (a) => (a === 'codex' ? t('Utilisation de Codex') : t('Utilisation de Claude'));
+/* Boutons d'utilisation de la barre du haut, un par IA installée (Claude Code, Codex, Antigravity) : limite la
+   plus proche de son plafond dans un anneau, détail dans une petite fenêtre */
+const USAGE = Object.fromEntries(AGENT_IDS.map((a) => [a, { url: a === 'claude' ? '/api/claude/usage' : `/api/agents/${a}/usage`, data: null }]));
+// « de Codex », « d’Antigravity » : une phrase par agent (élision en français)
+const usageTitle = (a) => ({ codex: t('Utilisation de Codex'), antigravity: t('Utilisation d’Antigravity') }[a] || t('Utilisation de Claude'));
 function usageChip(a) {
-  return `<button type="button" class="claude-chip${a === 'codex' ? ' codex-chip' : ''}" id="${a}-chip" data-usage="${a}" aria-haspopup="dialog" aria-label="${usageTitle(a)}" title="${usageTitle(a)}" ${a === 'codex' ? 'hidden' : ''}>
+  return `<button type="button" class="claude-chip${isOther(a) ? ` other-chip ${a}-chip` : ''}" id="${a}-chip" data-usage="${a}" aria-haspopup="dialog" aria-label="${usageTitle(a)}" title="${usageTitle(a)}" ${isOther(a) ? 'hidden' : ''}>
     <span class="cc-ring"><svg viewBox="0 0 38 38" aria-hidden="true"><circle class="track" cx="19" cy="19" r="16"/><circle class="val" id="${a}-chip-ring" cx="19" cy="19" r="16" stroke-dasharray="0 101"/></svg>${agentLogo(a, 18)}</span>
     <span class="txt"><span id="${a}-chip-l">${agentShort(a)}</span><b id="${a}-chip-v">…</b></span>${ic('chevronDown', 16, 2)}</button>`;
 }
-// Seulement les IA installées (Claude affiché tant que /api/agents n'a pas répondu)
+// Seulement les IA installées qui donnent leurs limites (Claude affiché tant que /api/agents n'a pas répondu)
 function showUsageChips() {
-  const cl = $('#claude-chip'), cx = $('#codex-chip');
-  if (cl) cl.hidden = !claudeOn();
-  if (cx) cx.hidden = !codexOn();
+  for (const a of AGENT_IDS) {
+    const chip = $(`#${a}-chip`);
+    if (chip) chip.hidden = a === 'claude' ? !claudeOn() : !(agentOn(a) && agentDef(a)?.usage !== false);
+  }
+  // Deux boutons ou plus : disposition en grille sur mobile (voir app.css)
+  const n = AGENT_IDS.filter((a) => !$(`#${a}-chip`)?.hidden).length;
+  $('#ai-chips')?.classList.toggle('multi', n > 1);
+  $('.topbar')?.classList.toggle('multi-ai', n > 1);
 }
 // Libellé court d'une limite d'après sa durée : 5 h, sem., mois
 const limShort = (l) => (!l?.window ? '' : l.window <= 86400 ? t('{n} h', { n: Math.round(l.window / 3600) }) : l.window <= 8 * 86400 ? t('sem.') : t('mois'));
-// Limite affichée dans l'anneau : session de 5 h pour Claude (sinon la plus entamée), la plus courte pour Codex
+// Limite affichée dans l'anneau : session de 5 h pour Claude (sinon la plus entamée), la plus courte pour les autres
 function usageTop(a, u) {
   const L = u?.limits || [];
   if (!L.length) return null;
@@ -691,13 +704,13 @@ async function loadUsageChip(a) {
   chip.title = top ? t('{title} · {label} : {pct}', { title: usageTitle(a), label: top.label, pct: fmtPct(top.used) }) : usageTitle(a);
   if (openPop?._anchor === chip) drawUsagePop(openPop, a);
 }
-const loadUsageChips = () => { showUsageChips(); loadUsageChip('claude'); loadUsageChip('codex'); };
+const loadUsageChips = () => { showUsageChips(); AGENT_IDS.forEach(loadUsageChip); };
 function drawUsagePop(pop, a) {
   const u = USAGE[a].data;
   const box = $('.cpop-body', pop);
   if (!box) return;
   if (!u) { box.innerHTML = '<div class="skeleton"><span class="spin"></span></div>'; return; }
-  // Rythme sur la limite la plus longue (semaine de Claude, semaine ou mois de Codex)
+  // Rythme sur la limite la plus longue (semaine de Claude, semaine ou mois des autres)
   const long = a === 'claude' ? u.limits.find((l) => l.id === 'week') : u.limits.reduce((m, l) => (l.window && l.window >= 7 * 86400 && (!m || l.window > m.window) ? l : m), null);
   let pace = '';
   if (long?.resets_at && long.window) {
@@ -710,7 +723,7 @@ function drawUsagePop(pop, a) {
   const busy = (u.sessions || []).filter((x) => x.used != null);
   box.innerHTML = (u.plan ? `<span class="small muted">${t('Forfait {plan}', { plan: esc(u.plan.charAt(0).toUpperCase() + u.plan.slice(1)) })}</span>` : '')
     + (u.limits.length ? u.limits.map((l) => usageBar(l.label, l.used, resetText(l.resets_at))).join('') + pace
-      : `<span class="small muted">${a === 'codex' ? t('Pas encore de chiffres : Codex les donne à chaque échange.') : t('Pas encore de chiffres : ils arrivent avec la prochaine lecture.')}</span>`)
+      : `<span class="small muted">${a === 'codex' ? t('Pas encore de chiffres : Codex les donne à chaque échange.') : u.error && isOther(a) ? esc(u.error) : t('Pas encore de chiffres : ils arrivent avec la prochaine lecture.')}</span>`)
     + (busy.length ? `<span class="ulabel" style="margin-top:4px">${t('Contexte des sessions ouvertes')}</span>${busy.map((x) => usageBar(x.project || t('Session'), x.used, x.tokens != null ? t('{used} sur {size} jetons', { used: fmtTok(x.tokens), size: fmtTok(x.size) }) : '', x.used >= 70 ? 'warn' : 'amber')).join('')}` : '');
   $('.cpop-upd', pop).textContent = u.refreshing ? t('Actualisation…') : u.updated ? t('Mis à jour {ago}', { ago: ago(u.updated) }) : '';
 }
@@ -757,7 +770,7 @@ function onLiveGlobal(st) {
   const nses = st.sessions.length + (st.repos || []).filter((r) => r.claude).length;
   if (c) { c.hidden = !nses; c.textContent = nses; }
   const attention = st.sessions.filter((s) => s.phase === 'question' || s.phase === 'exited');
-  setBadge(attention.length + (st.repos || []).filter((r) => r.agent === 'codex' && r.claude && r.status === 'waiting').length);
+  setBadge(attention.length + (st.repos || []).filter((r) => isOther(r.agent) && r.claude && r.status === 'waiting').length);
   const cur = { s: Object.fromEntries(st.sessions.map((s) => [s.slug, s])), t: Object.fromEntries(st.tasks.map((t) => [t.id, t])), r: Object.fromEntries((st.repos || []).map((r) => [r.key || r.slug, r])) };
   if (livePrev) {
     for (const s of st.sessions) {
@@ -780,10 +793,11 @@ function onLiveGlobal(st) {
         if (!location.hash.startsWith(hash)) toast(t('{name} : {agent} a terminé', { name: r.name, agent: who }), false, { label: t('Voir'), run: () => { location.hash = hash; } });
         browserNotify(t('{name} : {agent} a terminé', { name: r.name, agent: who }), t('{agent} attend la suite.', { agent: who }), hash);
       }
-      // Codex attend une validation (commande, modification, confiance dans le dossier) : réponse dans son terminal
-      if (r.agent === 'codex' && r.claude && r.status === 'waiting' && (!b || b.status !== 'waiting' || b.question !== r.question)) {
-        if (!location.hash.startsWith(hash)) toast(`${t('{name} : Codex attend ta validation', { name: r.name })}${r.question ? `\n${r.question}` : ''}`, false, { label: t('Voir'), run: () => { location.hash = hash; } });
-        browserNotify(t('{name} : Codex attend ta validation', { name: r.name }), r.question || t('Validation demandée'), hash);
+      // Un autre agent que Claude attend une validation (commande, modification, confiance dans le dossier) :
+      // réponse dans son terminal
+      if (isOther(r.agent) && r.claude && r.status === 'waiting' && (!b || b.status !== 'waiting' || b.question !== r.question)) {
+        if (!location.hash.startsWith(hash)) toast(`${t('{name} : {agent} attend ta validation', { name: r.name, agent: who })}${r.question ? `\n${r.question}` : ''}`, false, { label: t('Voir'), run: () => { location.hash = hash; } });
+        browserNotify(t('{name} : {agent} attend ta validation', { name: r.name, agent: who }), r.question || t('Validation demandée'), hash);
       }
     }
     for (const tk of st.tasks) {
@@ -950,7 +964,7 @@ function startDialog(name, mode, canWorktree = false, opts = {}) {
     if (choices.length && !choices.includes(agent)) agent = choices[0];
     const modeFor = (a) => (a === 'claude' ? mode : (agentDef(a)?.default_mode || 'auto'));
     const title = (a) => t('Lancer {agent} sur {name}', { agent: agentShort(a), name: esc(name) });
-    const modesHtml = (a) => `<legend>${a === 'codex' ? t('Permissions de Codex') : t('Permissions de Claude')}</legend>
+    const modesHtml = (a) => `<legend>${permTitle(a)}</legend>
         ${agentModes(a).map((m) => `<label class="mode" title="${esc(m.hint)}"><input type="radio" name="mode" value="${esc(m.id)}" ${m.id === modeFor(a) ? 'checked' : ''}><span><b>${esc(m.label)}</b><small>${esc(m.hint)}</small></span></label>`).join('')}`;
     // Options en tuiles à cocher (pas d'interrupteurs), permissions en grille compacte : tout tient sans défiler
     const tile = (n, icon, ttl, sub, on, attrs = '') => `<label class="otile" ${attrs}><input type="checkbox" name="${n}" ${on ? 'checked' : ''}>
@@ -1007,7 +1021,7 @@ async function launchClaude(slug, name, agent = 'claude', lock = false) {
   try {
     await api('POST', `/api/projects/${enc(slug)}/claude/repo/open${brQ(null, r.agent)}`, { mode: r.mode, continue: r.cont, rc: r.rc });
   } catch (e) { fail(e); return false; }
-  toast(r.agent === 'codex' ? t('Codex ouvert') : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
+  toast(isOther(r.agent) ? t('{agent} ouvert', { agent: agentShort(r.agent) }) : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
   setAgentPref(slug, r.agent);
   location.hash = claudeHash(slug, null, r.agent);
   return true;
@@ -1051,8 +1065,11 @@ async function openPalette() {
       const open = agentReposOf(p.slug).filter((r) => !r.branch).map((r) => r.agent);
       if (p.claude.running || open.includes('claude')) out.push({ label: t('Session Claude · {name}', { name }), hint: 'Claude', icon: 'spark', run: go(open.includes('claude') ? claudeHash(p.slug, null, 'claude') : `${h}/claude`) });
       else if (claudeOn()) out.push({ label: t('Lancer Claude sur {name}', { name }), hint: 'Claude', icon: 'spark', run: () => launchClaude(p.slug, name, 'claude', true) });
-      if (open.includes('codex')) out.push({ label: t('Session Codex · {name}', { name }), hint: 'Codex', icon: 'term', run: go(claudeHash(p.slug, null, 'codex')) });
-      else if (codexOn()) out.push({ label: t('Lancer Codex sur {name}', { name }), hint: 'Codex', icon: 'term', run: () => launchClaude(p.slug, name, 'codex', true) });
+      for (const a of AGENT_IDS.filter(isOther)) {
+        const agent = agentShort(a);
+        if (open.includes(a)) out.push({ label: t('Session {agent} · {name}', { agent, name }), hint: agent, icon: 'term', run: go(claudeHash(p.slug, null, a)) });
+        else if (agentOn(a)) out.push({ label: t('Lancer {agent} sur {name}', { agent, name }), hint: agent, icon: 'term', run: () => launchClaude(p.slug, name, a, true) });
+      }
       out.push({ label: t('Fichiers de {name}', { name }), hint: t('Fichiers'), icon: 'file', run: go(`${h}/fichiers`) });
       out.push({ label: t('Confier une tâche à une IA · {name}', { name }), hint: aiAgents().map(agentShort).join(' / '), icon: 'task', run: go(`${h}/claude`) });
       if (p.app_id) out.push({ label: t('Logs et variables de {name}', { name }), hint: DEPLOY.name, icon: 'upload', run: go(`${h}/deploiement`) });
@@ -1187,19 +1204,19 @@ async function openTask(id) {
       if (!alive) return;
     }
     const nm = { name: esc(tk.name) };
-    const codex = tk.agent === 'codex';
+    const who = agentShort(tk.agent);
     const title = kind === 'clean-report' ? t('Inventaire · {name}', nm) : kind === 'clean' ? t('Nettoyage · {name}', nm) : t('Tâche · {name}', nm);
     const report = kind === 'clean-report' && tk.status === 'ok';
     d.innerHTML = `<div class="stack task-dlg" style="gap:14px">
       <div class="row" style="justify-content:space-between"><h2 class="row nowrap" style="margin:0;gap:10px">${agentLogo(tk.agent, 24)}<span>${title}</span></h2><span class="row small nowrap" style="gap:8px"><span class="dot ${dot}"></span>${esc(label)} · ${tk.finished ? fmtDur(tk.finished - tk.started) : t('depuis {time}', { time: since(tk.started) })}</span></div>
       ${kind ? '' : `<details class="tprompt"><summary>${ic('chevron', 14, 2)}${t('Consigne')}</summary><div class="quote">${esc(tk.prompt)}</div></details>`}
-      ${running || !tk.result ? `<div class="task-log">${steps || `<div class="small muted">${codex ? t('Codex démarre…') : t('Claude démarre…')}</div>`}</div>`
+      ${running || !tk.result ? `<div class="task-log">${steps || `<div class="small muted">${isOther(tk.agent) ? t('{agent} démarre…', { agent: who }) : t('Claude démarre…')}</div>`}</div>`
     : `<div class="task-out">
         ${steps ? `<details class="tsteps"><summary>${ic('chevron', 14, 2)}${tp(nTools, '{n} étape de travail', '{n} étapes de travail')}</summary><div class="task-log">${steps}</div></details>` : ''}
         <div class="tresult ${tk.result.error ? 'err' : ''}">${tk.result.error ? `<b class="c-err">${t('Échec')}</b>` : ''}<div class="md">${resultHtml}</div></div>
-        <span class="small muted">${codex ? tp(tk.result.turns || 0, '{n} échange avec Codex', '{n} échanges avec Codex') : tp(tk.result.turns || 0, '{n} échange avec Claude', '{n} échanges avec Claude')} · ${fmtDur(tk.result.duration || 0)}</span>
+        <span class="small muted">${isOther(tk.agent) ? tp(tk.result.turns || 0, '{n} échange avec {agent}', '{n} échanges avec {agent}', { agent: who }) : tp(tk.result.turns || 0, '{n} échange avec Claude', '{n} échanges avec Claude')} · ${fmtDur(tk.result.duration || 0)}</span>
       </div>`}
-      ${report ? `<div class="tapprove" title="${t('{agent} supprime ce qui est sûr dans cette liste. Les fichiers suivis par Git restent récupérables ; rien n’est validé ni poussé.', { agent: codex ? 'Codex' : 'Claude' })}">
+      ${report ? `<div class="tapprove" title="${t('{agent} supprime ce qui est sûr dans cette liste. Les fichiers suivis par Git restent récupérables ; rien n’est validé ni poussé.', { agent: who })}">
         <span class="tq">${ic('broom', 18, 2)}<b>${t('Nettoyer selon ce rapport ?')}</b></span>
         <label class="tnote"><span class="sr">${t('Précisions')}</span><input id="clean-note" maxlength="500" placeholder="${t('Précisions (facultatif) : garde le dossier docs/…')}"></label>
         <span class="row nowrap" style="gap:6px"><button class="btn sm ghost" data-x="close">${t('Ignorer')}</button><button class="btn sm primary" data-x="approve">${ic('check', 16, 2)}${t('Valider et nettoyer')}</button></span>
@@ -1244,7 +1261,7 @@ async function openTranscript(base, id, agent = 'claude') {
   d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x=close]')) d.close(); });
   d.showModal();
   let conv;
-  try { conv = await api('GET', agentId(agent) === 'codex' ? `${base}/agents/history/${enc(id)}?agent=codex` : `${base}/claude/history/${enc(id)}`); } catch (e) { d.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
+  try { conv = await api('GET', isOther(agent) ? `${base}/agents/history/${enc(id)}?agent=${agentId(agent)}` : `${base}/claude/history/${enc(id)}`); } catch (e) { d.innerHTML = `<div class="notice err">${esc(e.message)}</div>`; return; }
   const msgs = await Promise.all(conv.messages.map(async (m) => {
     if (m.role === 'tool') return `<div class="ev tool">${ic('chevron', 13)}<b>${esc(m.text)}</b> <span class="mono small muted">${esc(m.detail || '')}</span></div>`;
     let body;
@@ -1350,13 +1367,13 @@ function sessionRows(sessions) {
 }
 
 /* Sessions « dépôt » : Claude interactif dans le tmux qui porte le nom du dossier */
-const repoStatus = (r) => (r.agent === 'codex' ? (!r.claude ? { short: t('Shell · Codex arrêté'), cls: 'warn', lead: '' }
-  : r.status === 'waiting' ? { short: t('Codex attend ta validation'), cls: 'warn', lead: 'warn' }
-    : r.status === 'busy' ? { short: t('Codex travaille'), cls: 'ok', lead: 'ok' } : { short: t('Codex actif dans le terminal'), cls: 'ok', lead: 'ok' })
+const repoStatus = (r, agent = agentShort(r.agent)) => (isOther(r.agent) ? (!r.claude ? { short: t('Shell · {agent} arrêté', { agent }), cls: 'warn', lead: '' }
+  : r.status === 'waiting' ? { short: t('{agent} attend ta validation', { agent }), cls: 'warn', lead: 'warn' }
+    : r.status === 'busy' ? { short: t('{agent} travaille', { agent }), cls: 'ok', lead: 'ok' } : { short: t('{agent} actif dans le terminal', { agent }), cls: 'ok', lead: 'ok' })
   : !r.claude ? { short: t('Shell · Claude arrêté'), cls: 'warn', lead: '' }
     : r.rc ? { short: t('Remote Control actif'), cls: 'ok', lead: 'ok' } : { short: t('Claude actif dans le terminal'), cls: 'ok', lead: 'ok' });
 // Session tmux d'une branche en parallèle : ?branch=x côté API, ?branche=x dans l'adresse de la page.
-// Agent : ?agent=codex (Claude sans paramètre), dans l'API comme dans l'adresse de la page.
+// Agent : ?agent=codex, ?agent=antigravity (Claude sans paramètre), dans l'API comme dans l'adresse de la page.
 const qs = (pairs) => { const q = pairs.filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`).join('&'); return q ? `?${q}` : ''; };
 const brQ = (b, a) => qs([['branch', b], ['agent', a && agentId(a) !== 'claude' ? agentId(a) : '']]);
 const claudeHash = (slug, b, a) => `#/projets/${enc(slug)}/claude${qs([['branche', b], ['agent', a && agentId(a) !== 'claude' ? agentId(a) : '']])}`;
@@ -1380,7 +1397,7 @@ function repoRows(list, { compact = false } = {}) {
     </div>`;
   }).join('');
 }
-const killText = (a) => (agentId(a) === 'codex' ? t('Codex et tout ce qui tourne dans cette session tmux seront arrêtés.') : t('Claude et tout ce qui tourne dans cette session tmux seront arrêtés.'));
+const killText = (a) => (isOther(a) ? t('{agent} et tout ce qui tourne dans cette session tmux seront arrêtés.', { agent: agentShort(a) }) : t('Claude et tout ce qui tourne dans cette session tmux seront arrêtés.'));
 async function killRepo(slug, tmux, branch = null, agent = 'claude') {
   if (!await confirmBox(t('Fermer « {name} » ?', { name: tmux }), killText(agent), t('Fermer'))) return false;
   try { await api('POST', `/api/projects/${enc(slug)}/claude/repo/kill${brQ(branch, agent)}`); toast(t('Session fermée')); return true; } catch (e) { fail(e); return false; }
@@ -1458,9 +1475,9 @@ async function viewDashboard(main) {
     if (s && s.disk_used / s.disk_total > 0.9) out.push({ lvl: 'err', icon: 'server', title: t('Disque presque plein'), text: t('{pct} utilisés', { pct: fmtPct((100 * s.disk_used) / s.disk_total) }), acts: '' });
     if (s && s.mem_used / s.mem_total > 0.9) out.push({ lvl: 'err', icon: 'server', title: t('Mémoire presque pleine'), text: t('{pct} utilisés', { pct: fmtPct((100 * s.mem_used) / s.mem_total) }), acts: '' });
     for (const r of liveState()?.repos || []) {
-      if (r.agent === 'codex' && r.claude && r.status === 'waiting') {
-        out.push({ lvl: 'question', icon: 'spark', title: t('{name} · Codex attend ta validation', { name: r.name }), text: r.question || t('Validation demandée'),
-          acts: `<a class="btn primary" href="${claudeHash(r.slug, r.branch, 'codex')}">${t('Répondre')}</a>` });
+      if (isOther(r.agent) && r.claude && r.status === 'waiting') {
+        out.push({ lvl: 'question', icon: 'spark', title: t('{name} · {agent} attend ta validation', { name: r.name, agent: agentShort(r.agent) }), text: r.question || t('Validation demandée'),
+          acts: `<a class="btn primary" href="${claudeHash(r.slug, r.branch, r.agent)}">${t('Répondre')}</a>` });
       }
     }
     for (const p of projects || []) {
@@ -1579,7 +1596,7 @@ async function deleteProject(p, after) {
   } catch (e) { fail(e); }
 }
 
-/* Nettoyer un projet : tâche de fond confiée à une IA, Claude Code ou Codex (elle sait ce qui sert encore,
+/* Nettoyer un projet : tâche de fond confiée à une IA, Claude Code, Codex ou Antigravity (elle sait ce qui sert encore,
    contrairement à un script). Par défaut un rapport seulement ; sinon elle supprime ce qui est sûr et laisse les
    changements à valider. */
 const CLEAN_REPORT_FR = `Fais l'inventaire de ce qui ne sert plus dans ce projet, sans rien modifier ni supprimer :
@@ -1625,7 +1642,7 @@ async function cleanProject(p) {
   const list = aiAgents();
   let agent = list.includes(agentsInfo?.default_agent) ? agentsInfo.default_agent : list[0];
   const d = document.createElement('dialog');
-  // Textes selon l'IA choisie (Claude Code ou Codex), qui fait le tri
+  // Textes selon l'IA choisie, qui fait le tri
   const texts = (a) => {
     const v = { agent: agentShort(a) };
     return [t('{agent} parcourt le projet en tâche de fond pour repérer ce qui ne sert plus : builds, caches, fichiers temporaires, code ou ressources inutilisés. Tu es prévenu à la fin.', v),
@@ -1658,8 +1675,9 @@ async function cleanProject(p) {
   d.remove();
   if (!ok) return;
   try {
-    // Inventaire sans rien modifier : plan d'abord (Claude), lecture seule (Codex) ; nettoyage : mode automatique
-    const reportMode = agent === 'codex' ? 'read-only' : 'plan';
+    // Inventaire sans rien modifier : mode « lecture » de l'agent (plan d'abord pour Claude et Antigravity,
+    // lecture seule pour Codex) ; nettoyage : mode automatique
+    const reportMode = agentDef(agent)?.report_mode || (agent === 'codex' ? 'read-only' : 'plan');
     await withTrust((trust) => api('POST', `/api/projects/${enc(p.slug)}/tasks`, how === 'do' ? { prompt: CLEAN_DO, mode: 'auto', kind: 'clean', trust, agent } : { prompt: CLEAN_REPORT, mode: reportMode, kind: 'clean-report', trust, agent }));
     toast(how === 'do' ? t('Nettoyage de {name} lancé', { name: p.name }) : t('Inventaire de {name} lancé', { name: p.name }), false, { label: t('Voir'), run: () => { location.hash = `#/projets/${enc(p.slug)}/claude`; } });
   } catch (e) { fail(e); }
@@ -1892,16 +1910,17 @@ async function viewProject(main, slug, tab, query) {
     repo: null, repoKey: '', repoGen: 0, disposeRepo: null, cmdsDrawn: false, accounts: [],
     // Branche affichée dans l'onglet Claude (null : dossier principal) et copies de travail des branches
     br: new URLSearchParams(query || '').get('branche') || null, copies: null,
-    // Agent affiché dans l'onglet Agents : Claude Code ou Codex (chacun sa session tmux, son terminal, son historique)
+    // Agent affiché dans l'onglet Agents : Claude Code, Codex ou Antigravity (chacun sa session tmux, son terminal,
+    // son historique)
     agent: qAgent ? agentId(qAgent) : agentPref(slug),
   };
   if (qAgent) setAgentPref(slug, S.agent);
-  // IA choisie mais ni installée ni ouverte dans ce projet : l'autre (Claude si Codex manque, et inversement)
-  if (S.agent === 'codex' && !codexOn() && !codexSessionOf(slug)) S.agent = 'claude';
-  if (S.agent === 'claude' && !claudeOn() && codexOn() && !agentReposOf(slug).some((r) => r.agent === 'claude')) S.agent = 'codex';
+  // IA choisie mais ni installée ni ouverte dans ce projet : une autre (Claude s'il est là, sinon la première installée)
+  if (isOther(S.agent) && !agentOn(S.agent) && !agentSessionOf(slug, S.agent)) S.agent = claudeOn() ? 'claude' : aiAgents()[0];
+  if (S.agent === 'claude' && !claudeOn() && !agentSessionOf(slug, 'claude') && aiAgents()[0] !== 'claude') S.agent = aiAgents()[0];
   const BQ = () => brQ(S.br, S.agent);
-  const isCodex = () => S.agent === 'codex';
-  // Le choix Claude Code | Codex n'apparaît que si les deux sont installés (ou l'autre déjà ouvert dans ce projet)
+  const isAlt = () => isOther(S.agent);
+  // Le choix de l'agent n'apparaît que si plusieurs sont installés (ou un autre déjà ouvert dans ce projet)
   const showAgentSwitch = () => aiAgents().length > 1 || agentReposOf(slug).some((r) => r.agent !== S.agent);
   const info = S.info;
   onLeave(() => { S.left = true; S.termGen++; if (S.disposeTerm) S.disposeTerm(); S.repoGen++; if (S.disposeRepo) S.disposeRepo(); });
@@ -1966,14 +1985,14 @@ async function viewProject(main, slug, tab, query) {
     $('#pills').innerHTML = [
       c?.running ? `<button class="pill ${st.dot}" data-act="tab" data-tab="claude"><span class="dot"></span>Claude · ${esc(st.short)}</button>` : '',
       ...aiPills,
-      !c?.running && !aiPills.length ? `<button class="pill" data-act="tab" data-tab="claude"><span class="dot"></span>${aiAgents().length > 1 ? t('Aucune IA ouverte') : aiAgents()[0] === 'codex' ? t('Codex arrêté') : t('Claude arrêté')}</button>` : '',
+      !c?.running && !aiPills.length ? `<button class="pill" data-act="tab" data-tab="claude"><span class="dot"></span>${aiAgents().length > 1 ? t('Aucune IA ouverte') : isOther(aiAgents()[0]) ? t('{agent} arrêté', { agent: agentShort(aiAgents()[0]) }) : t('Claude arrêté')}</button>` : '',
       g ? `<button class="pill ${g.n ? 'accent-soft' : ''}" data-act="tab" data-tab="git">${ic('branch', 13, 2)}<span class="mono">${esc(g.branch)}</span>${g.n ? ` · ${tp(g.n, '{n} modifié', '{n} modifiés')}` : ''}</button>` : `<span class="pill">${t('Pas de dépôt Git')}</span>`,
       g ? (remotePill() || `<button class="pill" data-act="link-remote">${t('Pas de dépôt distant · relier')}</button>`) : '',
       d ? `<span class="pill ${d.dot === 'ok' ? 'ok' : d.dot}"><span class="dot ${d.dot}"></span>${esc(d.short)} · ${DN()}</span>` : '',
     ].join('');
   }
-  // Bouton d'ouverture : « Ouvrir Claude » ou « Ouvrir Codex » quand une seule IA est installée,
-  // « Ouvrir IA » (avec la fenêtre de choix) quand les deux le sont
+  // Bouton d'ouverture : « Ouvrir Claude », « Ouvrir Codex »… quand une seule IA est installée,
+  // « Ouvrir IA » (avec la fenêtre de choix) quand plusieurs le sont
   function drawClaudeBtn() {
     const box = $('#claude-btn');
     if (!box) return;
@@ -1984,14 +2003,15 @@ async function viewProject(main, slug, tab, query) {
     const on = open.length > 0;
     let html;
     if (list.length > 1) {
-      const tip = on ? t('IA ouvertes : {list}', { list: open.map(agentShort).join(', ') }) : t('Choisis Claude Code ou Codex, puis ouvre-le dans un terminal tmux');
+      const tip = on ? t('IA ouvertes : {list}', { list: open.map(agentShort).join(', ') }) : t('Choisis une IA, puis ouvre-la dans un terminal tmux');
       html = `<button class="btn ${on ? 'tonal' : 'primary'} claude-btn" data-act="claude-open" title="${esc(tip)}">${on ? open.map((a) => agentLogo(a, 18)).join('') : ic('spark', 18, 2)}${on ? `${t('IA')}<span class="dot ok"></span>` : t('Ouvrir IA')}</button>`;
     } else {
       const a = list[0], me = open.includes(a);
-      const tip = a === 'codex' ? (me ? t('Codex tourne dans ce projet') : t('Ouvre Codex dans un terminal tmux')) : (me ? t('Claude tourne dans ce projet') : t('Ouvre Claude dans un terminal tmux'));
+      const v = { agent: agentShort(a) };
+      const tip = isOther(a) ? (me ? t('{agent} tourne dans ce projet', v) : t('Ouvre {agent} dans un terminal tmux', v)) : (me ? t('Claude tourne dans ce projet') : t('Ouvre Claude dans un terminal tmux'));
       html = `<button class="btn ${me ? 'tonal' : 'primary'} claude-btn" data-act="claude-open" title="${tip}">${agentLogo(a, 18)}${me ? `${agentShort(a)}<span class="dot ok"></span>` : openAiLabel(list)}</button>`;
     }
-    setHTML(box, `${html}<button class="btn ${on ? 'tonal' : 'primary'} caret" data-act="claude-menu" aria-haspopup="menu" aria-label="${list.length > 1 ? t('Autres façons de lancer une IA') : list[0] === 'codex' ? t('Autres façons de lancer Codex') : t('Autres façons de lancer Claude')}">${ic('chevronDown', 18, 2)}</button>`);
+    setHTML(box, `${html}<button class="btn ${on ? 'tonal' : 'primary'} caret" data-act="claude-menu" aria-haspopup="menu" aria-label="${list.length > 1 ? t('Autres façons de lancer une IA') : isOther(list[0]) ? t('Autres façons de lancer {agent}', { agent: agentShort(list[0]) }) : t('Autres façons de lancer Claude')}">${ic('chevronDown', 18, 2)}</button>`);
   }
   function drawSbar() {
     if (S.left || !$('#sbar')) return;
@@ -2571,13 +2591,14 @@ async function viewProject(main, slug, tab, query) {
     const r = S.repo;
     if (!r || !$('#repo-acts')) return;
     $('#repo-name').textContent = `tmux · ${r.name}`;
-    if (isCodex()) {
-      // Codex : pas de Remote Control (propre à Claude) ; état lu à l'écran de son terminal
+    if (isAlt()) {
+      // Codex, Antigravity : pas de Remote Control (propre à Claude) ; état lu à l'écran de leur terminal
+      const v = { agent: agentShort(S.agent) };
       setHTML($('#repo-st'), !r.exists ? `<span class="pill sm">${t('Session fermée')}</span>`
-        : !r.claude ? `<span class="pill sm warn"><span class="dot"></span>${t('Codex arrêté · shell')}</span>`
-          : r.status === 'waiting' ? `<span class="pill sm warn" title="${esc(r.question || '')}"><span class="dot"></span>${t('Codex attend ta validation')}</span>${ctxPill(r.context)}`
-            : `<span class="pill sm ok"><span class="dot"></span>${r.status === 'busy' ? t('Codex travaille') : t('Codex actif')}</span>${ctxPill(r.context)}`);
-      setHTML($('#repo-acts'), `${r.exists && !r.claude ? `<button class="btn sm primary" data-act="repo-restart">${ic('play', 16, 2)}${t('Relancer Codex')}</button>` : ''}
+        : !r.claude ? `<span class="pill sm warn"><span class="dot"></span>${t('{agent} arrêté · shell', v)}</span>`
+          : r.status === 'waiting' ? `<span class="pill sm warn" title="${esc(r.question || '')}"><span class="dot"></span>${t('{agent} attend ta validation', v)}</span>${ctxPill(r.context)}`
+            : `<span class="pill sm ok"><span class="dot"></span>${r.status === 'busy' ? t('{agent} travaille', v) : t('{agent} actif', v)}</span>${ctxPill(r.context)}`);
+      setHTML($('#repo-acts'), `${r.exists && !r.claude ? `<button class="btn sm primary" data-act="repo-restart">${ic('play', 16, 2)}${t('Relancer {agent}', v)}</button>` : ''}
         <button class="btn icon sm" data-act="repo-more" aria-label="${t('Plus d’actions sur la session tmux')}">${ic('dotsV', 20)}</button>`);
       return;
     }
@@ -2626,7 +2647,7 @@ async function viewProject(main, slug, tab, query) {
     drawBrStrip();
     if ($('#claude-term')) mountRepoTerm();
   }
-  // Onglet Agents : passe de Claude Code à Codex (ou l'inverse) ; chacun garde sa session tmux
+  // Onglet Agents : passe d'une IA à l'autre ; chacune garde sa session tmux
   function pickAgent(a) {
     a = agentId(a);
     setAgentPref(slug, a);
@@ -2648,12 +2669,12 @@ async function viewProject(main, slug, tab, query) {
     const d = document.createElement('dialog');
     d.innerHTML = `<form method="dialog">
       <h2>${t('Travailler sur une autre branche')}</h2>
-      <p class="muted small" style="margin:0">${t('La branche a sa propre copie du projet (dans {dir}, à côté des projets) et ses propres sessions d’IA (Claude Code, Codex). Le dossier principal reste sur {branch}.', { dir: '<span class="mono">.branches</span>', branch: `<span class="mono">${esc(b.current || t('sa branche'))}</span>` })}</p>
+      <p class="muted small" style="margin:0">${t('La branche a sa propre copie du projet (dans {dir}, à côté des projets) et ses propres sessions d’IA (Claude Code, Codex, Antigravity). Le dossier principal reste sur {branch}.', { dir: '<span class="mono">.branches</span>', branch: `<span class="mono">${esc(b.current || t('sa branche'))}</span>` })}</p>
       <label class="field"><span>${t('Branche')}</span><input name="b" list="br-list" required maxlength="120" placeholder="${t('ma-fonctionnalite')}" autocomplete="off" spellcheck="false">
         <span class="hint">${t('Nouvelle branche créée depuis {branch}, ou branche existante (locale ou sur le dépôt distant).', { branch: esc(b.current || t('la branche courante')) })}</span></label>
       <datalist id="br-list">${existing.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
       ${existing.length ? `<div class="row" style="gap:6px;flex-wrap:wrap">${existing.slice(0, 8).map((x) => `<button type="button" class="chip sm mono" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
-      <label class="row small" style="gap:8px"><input type="checkbox" name="claude" checked class="chk">${S.agent === 'codex' ? t('Ouvrir Codex sur cette branche') : t('Ouvrir Claude sur cette branche')}</label>
+      <label class="row small" style="gap:8px"><input type="checkbox" name="claude" checked class="chk">${isAlt() ? t('Ouvrir {agent} sur cette branche', { agent: agentShort(S.agent) }) : t('Ouvrir Claude sur cette branche')}</label>
       <div class="row" style="justify-content:flex-end">
         <button type="button" class="btn ghost" data-close>${t('Annuler')}</button>
         <button class="btn primary" value="ok">${ic('branch', 18, 2)}${t('Créer la copie')}</button>
@@ -2694,7 +2715,7 @@ async function viewProject(main, slug, tab, query) {
       const d = document.createElement('dialog');
       const dir = { path: `<span class="mono">${esc(c.path)}</span>` };
       d.innerHTML = `<form method="dialog"><h2>${t('Supprimer la copie de {branch} ?', { branch: esc(c.branch) })}</h2>
-        <p class="muted" style="margin:0">${c.session || c.codex_session ? t('Le dossier {path} est supprimé, et ses sessions d’IA fermées.', dir) : t('Le dossier {path} est supprimé.', dir)} ${t('Les commits restent dans le dépôt.')}${c.changes ? ` <b class="c-err">${tp(c.changes, '{n} fichier non validé sera perdu.', '{n} fichiers non validés seront perdus.')}</b>` : ''}</p>
+        <p class="muted" style="margin:0">${c.session || Object.values(c.agents || {}).some((x) => x.session) ? t('Le dossier {path} est supprimé, et ses sessions d’IA fermées.', dir) : t('Le dossier {path} est supprimé.', dir)} ${t('Les commits restent dans le dépôt.')}${c.changes ? ` <b class="c-err">${tp(c.changes, '{n} fichier non validé sera perdu.', '{n} fichiers non validés seront perdus.')}</b>` : ''}</p>
         <label class="row small" style="gap:8px;align-items:flex-start"><input type="checkbox" name="del" class="chk" ${c.ahead ? '' : 'checked'}><span>${t('Supprimer aussi la branche {branch}', { branch: esc(c.branch) })}<br><span class="muted">${t('Seulement si elle est fusionnée. Jamais sur le dépôt distant (GitHub…).')}</span></span></label>
         <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>${t('Annuler')}</button><button class="btn danger" value="ok">${t('Supprimer la copie')}</button></div></form>`;
       document.body.append(d);
@@ -2721,10 +2742,10 @@ async function viewProject(main, slug, tab, query) {
     const main = S.git?.branch || '';
     setHTML(box, cs.length ? cs.map((c) => `<div class="copy-row">
         <span class="lead" aria-hidden="true">${ic('branch', 18, 2)}</span>
-        <div class="two" style="flex:1;min-width:0"><span class="row nowrap" style="gap:8px;min-width:0"><b class="mono ellipsis">${esc(c.branch)}</b>${c.claude ? `<span class="pill sm ${c.status === 'busy' ? 'warn' : 'ok'}">${agentLogo('claude', 14)}${c.status === 'busy' ? t('Claude travaille') : 'Claude'}</span>` : ''}${c.codex ? `<span class="pill sm ${c.codex_status === 'idle' || !c.codex_status ? 'ok' : 'warn'}">${agentLogo('codex', 14)}${c.codex_status === 'busy' ? t('Codex travaille') : c.codex_status === 'waiting' ? t('Codex attend ta validation') : 'Codex'}</span>` : ''}</span>
+        <div class="two" style="flex:1;min-width:0"><span class="row nowrap" style="gap:8px;min-width:0"><b class="mono ellipsis">${esc(c.branch)}</b>${c.claude ? `<span class="pill sm ${c.status === 'busy' ? 'warn' : 'ok'}">${agentLogo('claude', 14)}${c.status === 'busy' ? t('Claude travaille') : 'Claude'}</span>` : ''}${Object.entries(c.agents || {}).filter(([, x]) => x.alive).map(([a, x]) => { const v = { agent: agentShort(a) }; return `<span class="pill sm ${x.status === 'idle' || !x.status ? 'ok' : 'warn'}">${agentLogo(a, 14)}${x.status === 'busy' ? t('{agent} travaille', v) : x.status === 'waiting' ? t('{agent} attend ta validation', v) : v.agent}</span>`; }).join('')}</span>
           <span class="sub ellipsis">${[c.changes ? tp(c.changes, '{n} non validé', '{n} non validés') : '', c.ahead ? tp(c.ahead, '{n} commit d’avance', '{n} commits d’avance') : t('à jour'), c.behind ? t('{n} de retard sur {branch}', { n: c.behind, branch: esc(main) }) : ''].filter(Boolean).join(' · ')}${c.subject ? ` · ${esc(c.subject)}` : ''}</span></div>
         <div class="row nowrap" style="gap:6px">
-          ${aiAgents().map((a) => `<button class="btn sm tonal" data-act="copy-claude" data-agent="${a}" data-b="${esc(c.branch)}" title="${a === 'codex' ? t('Ouvrir Codex sur cette branche') : t('Ouvrir Claude sur cette branche')}">${agentLogo(a, 16)}${agentShort(a)}</button>`).join('')}
+          ${aiAgents().map((a) => `<button class="btn sm tonal" data-act="copy-claude" data-agent="${a}" data-b="${esc(c.branch)}" title="${isOther(a) ? t('Ouvrir {agent} sur cette branche', { agent: agentShort(a) }) : t('Ouvrir Claude sur cette branche')}">${agentLogo(a, 16)}${agentShort(a)}</button>`).join('')}
           <button class="btn sm" data-act="copy-merge" data-b="${esc(c.branch)}" ${c.ahead ? '' : 'disabled'} title="${t('Fusionner dans {branch}', { branch: esc(main) })}">${ic('download', 16, 2)}<span class="hide-sm">${t('Fusionner')}</span></button>
           <button class="btn icon sm" data-act="copy-remove" data-b="${esc(c.branch)}" aria-label="${t('Supprimer la copie de {branch}', { branch: esc(c.branch) })}">${ic('trash', 16)}</button>
         </div></div>`).join('')
@@ -2749,9 +2770,10 @@ async function viewProject(main, slug, tab, query) {
       // Pas de session : rien ne démarre tant qu'on ne le demande pas
       disposeRepoTerm();
       const nm = { name: esc(S.repo?.name || slug) }, bm = { branch: esc(S.br || '') };
-      const txt = isCodex()
-        ? [S.br ? t('Aucune session Codex sur la branche {branch}', bm) : t('Aucune session Codex ouverte dans ce projet'),
-          S.br ? t('Codex s’ouvrira dans une session tmux « {name} », dans la copie de travail de cette branche.', nm) : t('Codex s’ouvrira dans une session tmux « {name} ».', nm), t('Ouvrir Codex')]
+      const av = { agent: agentShort(S.agent) };
+      const txt = isAlt()
+        ? [S.br ? t('Aucune session {agent} sur la branche {branch}', { ...av, ...bm }) : t('Aucune session {agent} ouverte dans ce projet', av),
+          S.br ? t('{agent} s’ouvrira dans une session tmux « {name} », dans la copie de travail de cette branche.', { ...av, ...nm }) : t('{agent} s’ouvrira dans une session tmux « {name} ».', { ...av, ...nm }), t('Ouvrir {agent}', av)]
         : [S.br ? t('Aucune session Claude sur la branche {branch}', bm) : t('Aucune session Claude ouverte dans ce projet'),
           S.br ? t('Claude s’ouvrira dans une session tmux « {name} », dans la copie de travail de cette branche.', nm) : t('Claude s’ouvrira dans une session tmux « {name} ».', nm), t('Ouvrir Claude')];
       $('#claude-term').innerHTML = `<div class="cterm-off stack">
@@ -2787,7 +2809,7 @@ async function viewProject(main, slug, tab, query) {
     const ag = S.agent;
     try {
       // Conversations vides (lancement abandonné, question de confiance…) : rien à lire ni à reprendre
-      const list = ag === 'codex' ? await api('GET', `${P}/agents/history?agent=codex&limit=12`) : await api('GET', `${P}/claude/history`);
+      const list = isOther(ag) ? await api('GET', `${P}/agents/history?agent=${ag}&limit=12`) : await api('GET', `${P}/claude/history`);
       const h = list.filter((x) => x.prompts > 0);
       if (!$('#history') || ag !== S.agent) return;
       $('#history').innerHTML = h.length ? h.slice(0, 12).map((x) => `<div class="chist-row">
@@ -2811,7 +2833,7 @@ async function viewProject(main, slug, tab, query) {
           <div class="stack" style="gap:2px;min-width:0"><div class="row nowrap" style="gap:8px"><h2>${name}</h2><span id="repo-st" class="row nowrap" style="gap:6px"></span></div>
           <span class="small muted mono ellipsis" id="repo-name" title="${t('Session tmux, aussi joignable en SSH')}">tmux · ${esc(S.repo?.name || slug)}</span></div></div>
           <div class="row nowrap" style="gap:6px" id="repo-acts"></div></div>
-        ${showAgentSwitch() ? `<div class="agentbar"><div class="seg sm" role="group" aria-label="${t('Agent')}">${['claude', 'codex'].map((a) => `<button type="button" class="ico" data-act="agent-pick" data-agent="${a}" aria-pressed="${a === ag}">${agentLogo(a, 16)}${AGENT_LABELS[a]}</button>`).join('')}</div></div>` : ''}
+        ${showAgentSwitch() ? `<div class="agentbar"><div class="seg sm" role="group" aria-label="${t('Agent')}">${AGENT_IDS.filter((a) => a === ag || aiAgents().includes(a) || agentSessionOf(slug, a)).map((a) => `<button type="button" class="ico" data-act="agent-pick" data-agent="${a}" aria-pressed="${a === ag}">${agentLogo(a, 16)}${AGENT_LABELS[a]}</button>`).join('')}</div></div>` : ''}
         <div class="brstrip" id="brstrip" role="group" aria-label="${t('Branche')}"></div>
         <div class="termbox ctermbox" id="claude-term"><div class="skeleton"><span class="spin"></span></div></div>
         <div class="keybar" role="group" aria-label="${t('Touches à envoyer à {agent}', { agent: name })}">
@@ -3105,7 +3127,7 @@ async function viewProject(main, slug, tab, query) {
         $('#task-prompt').value = '';
         S.tasks = [task, ...S.tasks.filter((x) => x.id !== task.id)];
         drawTasks();
-        toast(task.agent === 'codex' ? t('Tâche confiée à Codex : tu seras prévenu à la fin') : t('Tâche confiée à Claude : tu seras prévenu à la fin'));
+        toast(isOther(task.agent) ? t('Tâche confiée à {agent} : tu seras prévenu à la fin', { agent: agentShort(task.agent) }) : t('Tâche confiée à Claude : tu seras prévenu à la fin'));
       } catch (err) { fail(err); }
       btn.disabled = false;
       return;
@@ -3178,7 +3200,7 @@ async function viewProject(main, slug, tab, query) {
     try {
       await api('POST', `${P}/claude/repo/open${brQ(S.br, r.agent)}`, { mode: r.mode, continue: r.cont, rc: r.rc });
     } catch (e) { fail(e); return; }
-    toast(r.agent === 'codex' ? t('Codex ouvert') : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
+    toast(isOther(r.agent) ? t('{agent} ouvert', { agent: agentShort(r.agent) }) : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
     if (r.agent !== S.agent) { openClaude(r.agent); return; }
     S.repo = null; S.repoKey = '';
     openClaude();
@@ -3307,7 +3329,7 @@ async function viewProject(main, slug, tab, query) {
       const open = (a) => agentReposOf(slug).some((x) => x.agent === a && !x.branch) || (S.agent === a && S.repo?.claude && !S.br);
       menu(el, [
         claudeOn() || open('claude') ? { label: open('claude') ? t('Terminal Claude (tmux)') : t('Ouvrir Claude dans un terminal'), icon: 'term', run: () => openClaude('claude') } : null,
-        codexOn() || open('codex') ? { label: open('codex') ? t('Terminal Codex (tmux)') : t('Ouvrir Codex dans un terminal'), icon: 'term', run: () => openClaude('codex') } : null,
+        ...AGENT_IDS.filter(isOther).map((a) => (agentOn(a) || open(a) ? { label: open(a) ? t('Terminal {agent} (tmux)', { agent: agentShort(a) }) : t('Ouvrir {agent} dans un terminal', { agent: agentShort(a) }), icon: 'term', run: () => openClaude(a) } : null)),
         { label: t('Lancer avec des options…'), icon: 'sliders', run: launchHere },
         S.claude?.running
           ? { label: t('Voir la session en arrière-plan'), icon: 'eye', run: () => openDrawer('claude') }
@@ -3360,7 +3382,7 @@ async function viewProject(main, slug, tab, query) {
         if (!await confirmBox(t('Fermer « {name} » ?', { name: S.repo.name }), killText(S.agent), t('Fermer'))) return;
         disposeRepoTerm();
         try { await api('POST', `${P}/claude/repo/kill${BQ()}`); } catch (e) { fail(e); }
-        if ($('#claude-term')) $('#claude-term').innerHTML = `<div class="empty stack" style="align-items:center;gap:14px;height:100%;justify-content:center">${t('Session fermée.')}<button class="btn primary" data-act="repo-open">${ic('play', 18, 2)}${isCodex() ? t('Relancer Codex dans tmux') : t('Relancer Claude dans tmux')}</button></div>`;
+        if ($('#claude-term')) $('#claude-term').innerHTML = `<div class="empty stack" style="align-items:center;gap:14px;height:100%;justify-content:center">${t('Session fermée.')}<button class="btn primary" data-act="repo-open">${ic('play', 18, 2)}${isAlt() ? t('Relancer {agent} dans tmux', { agent: agentShort(S.agent) }) : t('Relancer Claude dans tmux')}</button></div>`;
         S.repoKey = ''; loadRepo();
       } } : null,
     ]),
@@ -3695,14 +3717,17 @@ async function viewNew(main) {
   const root = overview?.root || settings.projects_root || '';
   // opts.agent : agent démarré après la création ('' : aucun)
   // IA démarrée après la création : celle par défaut parmi les IA installées
-  const npAgent = claudeOn() && agentsInfo?.default_agent !== 'codex' ? 'claude' : codexOn() ? 'codex' : '';
-  const S = { source: 'vide', template: 'node', opts: { git: true, claudemd: claudeOn(), agentsmd: codexOn(), deploy: false, domain: false, agent: npAgent } };
-  const npMode = (a) => (a === 'codex' ? settings.codex_default_mode || agentDef('codex')?.default_mode || 'auto' : settings.default_mode || 'acceptEdits');
+  const others = AGENT_IDS.filter(isOther);
+  const defAgent = agentsInfo?.default_agent;
+  const npAgent = claudeOn() && !(isOther(defAgent) && agentOn(defAgent)) ? 'claude' : agentOn(defAgent) ? defAgent : others.find(agentOn) || '';
+  const S = { source: 'vide', template: 'node', opts: { git: true, claudemd: claudeOn(), agentsmd: others.some(agentOn), deploy: false, domain: false, agent: npAgent } };
+  const npMode = (a) => (isOther(a) ? settings[`${a}_default_mode`] || agentDef(a)?.default_mode || 'auto' : settings.default_mode || 'acceptEdits');
+  const npPermLabel = permTitle;
   const npModes = (a) => agentModes(a).map((m) => `<option value="${esc(m.id)}" ${m.id === npMode(a) ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
   const OPTIONS = [
     ['git', t('Initialiser Git'), t('git init et un premier commit (ignoré si tu clones un dépôt)')],
     ['claudemd', t('Créer un CLAUDE.md'), t('Contexte du projet pour Claude, à partir de la description (jamais ajouté à un dépôt cloné)')],
-    ['agentsmd', t('Créer un AGENTS.md (Codex)'), t('Contexte du projet pour Codex et les autres agents, à partir de la description (jamais ajouté à un dépôt cloné)')],
+    ['agentsmd', t('Créer un AGENTS.md (Codex, Antigravity)'), t('Contexte du projet pour Codex, Antigravity et les autres agents, à partir de la description (jamais ajouté à un dépôt cloné)')],
     ...(DEPLOY.provider ? [
       ['deploy', t('Créer l’application dans {name}', { name: DEPLOY.name }), t('Relie le dépôt à une nouvelle application {name} (dépôt public)', { name: DEPLOY.name })],
       ['domain', t('Exposer via un sous-domaine'), settings.domain_suffix ? t('Domaine attribué dans {name} : {domain}', { name: DEPLOY.name, domain: `<slug>.${settings.domain_suffix}` }) : t('Renseigne le domaine de base dans Paramètres')],
@@ -3737,10 +3762,10 @@ async function viewNew(main) {
           <div class="fgrid">
             <label class="field"><span>${t('Démarrer un agent après la création')}</span><select name="agent" id="np-agent">
               <option value="" ${npAgent ? '' : 'selected'}>${t('Aucun')}</option>
-              <option value="claude" ${claudeOn() ? '' : 'disabled'} ${claudeOn() && agentsInfo?.default_agent !== 'codex' ? 'selected' : ''}>${claudeOn() ? t('Claude Code (Remote Control)') : t('Claude Code (non installé)')}</option>
-              <option value="codex" ${codexOn() ? '' : 'disabled'} ${codexOn() && (agentsInfo?.default_agent === 'codex' || !claudeOn()) ? 'selected' : ''}>${codexOn() ? 'Codex' : t('Codex (non installé)')}</option></select>
+              <option value="claude" ${claudeOn() ? '' : 'disabled'} ${npAgent === 'claude' ? 'selected' : ''}>${claudeOn() ? t('Claude Code (Remote Control)') : t('Claude Code (non installé)')}</option>
+              ${others.map((a) => `<option value="${a}" ${agentOn(a) ? '' : 'disabled'} ${npAgent === a ? 'selected' : ''}>${agentOn(a) ? AGENT_LABELS[a] : t('{agent} (non installé)', { agent: AGENT_LABELS[a] })}</option>`).join('')}</select>
               <span class="hint">${t('Ouvre la session dans ce dossier dès la création')}</span></label>
-            <label class="field" id="np-mode" ${npAgent ? '' : 'hidden'}><span id="np-mode-l">${npAgent === 'codex' ? t('Permissions de Codex') : t('Permissions de Claude')}</span><select name="mode">${npModes(npAgent || 'claude')}</select></label>
+            <label class="field" id="np-mode" ${npAgent ? '' : 'hidden'}><span id="np-mode-l">${npPermLabel(npAgent || 'claude')}</span><select name="mode">${npModes(npAgent || 'claude')}</select></label>
           </div>
         </section>
         <div class="row" style="justify-content:flex-end">
@@ -3791,7 +3816,11 @@ async function viewNew(main) {
     if (S.opts.deploy) steps.push([t('Créer l’application {name}', { name: DEPLOY.name }), S.source === 'git' ? `API ${DEPLOY.name}` : t('nécessite un dépôt Git distant')]);
     if (S.opts.domain && S.opts.deploy) steps.push([t('Publier le sous-domaine'), `${slug}.${settings.domain_suffix || t('[TON-DOMAINE]')} → proxy ${DEPLOY.name}`]);
     if (S.opts.agent === 'claude') steps.push([t('Démarrer Claude'), `tmux new -d -s claude-${slug} "claude remote-control"`]);
-    if (S.opts.agent === 'codex') steps.push([t('Démarrer Codex'), `tmux new -d -s codex-${slug} codex`]);
+    if (isOther(S.opts.agent)) {
+      const cmd = { codex: 'codex', antigravity: 'agy' }[S.opts.agent] || S.opts.agent;
+      const prefix = { codex: 'codex-', antigravity: 'agy-' }[S.opts.agent] || `${S.opts.agent}-`;
+      steps.push([t('Démarrer {agent}', { agent: agentShort(S.opts.agent) }), `tmux new -d -s ${prefix}${slug} ${cmd}`]);
+    }
     $('#np-steps').innerHTML = steps.map(([l, c], i) => `<li><span class="n">${i + 1}</span><span class="stack" style="gap:2px"><span>${esc(l)}</span><code>${esc(c)}</code></span></li>`).join('');
   };
   bind(main, {
@@ -3817,7 +3846,7 @@ async function viewNew(main) {
       S.opts.agent = e.target.value;
       if (S.opts.agent) {
         form.mode.innerHTML = npModes(S.opts.agent);
-        $('#np-mode-l').textContent = S.opts.agent === 'codex' ? t('Permissions de Codex') : t('Permissions de Claude');
+        $('#np-mode-l').textContent = npPermLabel(S.opts.agent);
       }
       draw();
     }
@@ -3849,7 +3878,7 @@ async function viewNew(main) {
 
 /* ------------------------------------------------------------------ sessions */
 function sessionState(r) {
-  if (!r.claude) return { cls: 'warn', text: r.agent === 'codex' ? t('Shell · Codex arrêté') : t('Shell · Claude arrêté') };
+  if (!r.claude) return { cls: 'warn', text: isOther(r.agent) ? t('Shell · {agent} arrêté', { agent: agentShort(r.agent) }) : t('Shell · Claude arrêté') };
   if (r.status === 'waiting') return { cls: 'warn', text: r.question ? t('Attend ta validation : {question}', { question: r.question }) : t('Attend ta validation') };
   if (r.status === 'busy') return { cls: 'busy', text: t('Travaille…') };
   if (r.status === 'idle') return { cls: 'ok', text: `${t('En attente')}${r.since ? ` · ${ago(r.since)}` : ''}` };
@@ -3859,7 +3888,7 @@ function sessionCard(r, p) {
   const st = sessionState(r);
   const proj = p || { slug: r.slug, icon: 0 };
   const k = esc(r.key || r.slug), da = `data-key="${k}"`;
-  const codex = r.agent === 'codex';
+  const other = isOther(r.agent);
   return `<article class="scard ${st.cls}" data-key="${k}">
     <div class="scard-head">${projectIcon(proj)}
       <a class="two plain" href="${claudeHash(r.slug, r.branch, r.agent)}" style="min-width:0;flex:1"><span class="ellipsis"><span class="sagent" title="${AGENT_LABELS[agentId(r.agent)]}">${agentLogo(r.agent, 16)}</span><b>${esc(r.branch ? (p?.name || r.slug) : r.name)}</b>${r.branch || p?.git ? ` <span class="pill sm ${r.branch ? 'accent' : ''}">${ic('branch', 12, 2)}<span class="mono">${esc(r.branch || p.git.branch)}</span></span>` : ''}</span><span class="sub mono ellipsis">tmux · ${esc(r.tmux)}</span></a>
@@ -3869,12 +3898,12 @@ function sessionCard(r, p) {
       ${r.rc ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || 'https://claude.ai/code')}">${ic('phone', 13, 2)}Remote Control</button>` : ''}</div>
     <pre class="spreview" data-act="s-term" ${da} title="${t('Ouvrir le terminal')}">${esc(r.preview ?? '…')}</pre>
     <form class="ssend" ${da} autocomplete="off">
-      <input name="msg" placeholder="${r.claude ? (codex ? t('Envoyer à Codex…') : t('Envoyer à Claude…')) : t('Commande dans le shell…')}" aria-label="${t('Envoyer un message à {name}', { name: esc(r.name) })}" maxlength="2000">
+      <input name="msg" placeholder="${r.claude ? (other ? t('Envoyer à {agent}…', { agent: agentShort(r.agent) }) : t('Envoyer à Claude…')) : t('Commande dans le shell…')}" aria-label="${t('Envoyer un message à {name}', { name: esc(r.name) })}" maxlength="2000">
       <button class="btn icon sm" aria-label="${t('Envoyer')}">${ic('send', 18, 2)}</button>
     </form>
     <div class="row sacts" style="gap:6px">
       <button type="button" class="btn sm tonal" data-act="s-term" ${da}>${ic('term', 16, 2)}${t('Terminal')}</button>
-      ${r.claude && !r.rc && !codex ? `<button type="button" class="btn sm" data-act="s-rc" ${da}>${ic('phone', 16, 2)}Remote Control</button>` : ''}
+      ${r.claude && !r.rc && !other ? `<button type="button" class="btn sm" data-act="s-rc" ${da}>${ic('phone', 16, 2)}Remote Control</button>` : ''}
       <span class="grow"></span>
       <button type="button" class="btn sm ghost" data-act="s-key" data-k="Escape" ${da} title="${t('Touche Échap')}">${t('Échap')}</button>
       <button type="button" class="btn sm ghost" data-act="s-key" data-k="C-c" ${da} title="${t('Interrompre (Ctrl C)')}">Ctrl C</button>
@@ -3889,7 +3918,7 @@ async function viewSessions(main) {
   let repos = [], headless = [], drawer = { key: null, dispose: null, gen: 0 };
   const rkey = (r) => r.key || r.slug;
   const byKey = (k) => repos.find((r) => rkey(r) === k);
-  main.innerHTML = `${pageHeader(t('Sessions IA'), t('Claude Code et Codex dans le terminal de chaque projet (tmux), sessions en arrière-plan et conversations passées.'))}
+  main.innerHTML = `${pageHeader(t('Sessions IA'), t('Claude Code, Codex et Antigravity dans le terminal de chaque projet (tmux), sessions en arrière-plan et conversations passées.'))}
     <section aria-labelledby="ses-t" class="stack" style="gap:12px">
       <h2 id="ses-t" class="sec-title">${t('En cours')} <span class="badge" id="ses-n" hidden></span></h2>
       <div class="scards" id="scards"></div>
@@ -3927,13 +3956,13 @@ async function viewSessions(main) {
         const st = sessionState(r);
         card.className = `scard ${st.cls}`;
         setHTML($('.s-head2', card), `<span class="pill s-state ${st.cls}"><span class="dot"></span>${esc(st.text)}</span>
-          ${r.rc && r.agent !== 'codex' ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || 'https://claude.ai/code')}">${ic('phone', 13, 2)}Remote Control</button>` : ''}`);
+          ${r.rc && !isOther(r.agent) ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || 'https://claude.ai/code')}">${ic('phone', 13, 2)}Remote Control</button>` : ''}`);
         if (r.preview !== undefined) {
           const pre = $('.spreview', card);
           if (pre.textContent !== r.preview) pre.textContent = r.preview || ' ';
         }
         const rcBtn = $('[data-act=s-rc]', card);
-        if (rcBtn && (r.rc || !r.claude || r.agent === 'codex')) rcBtn.remove();
+        if (rcBtn && (r.rc || !r.claude || isOther(r.agent))) rcBtn.remove();
       }
     }
     setHTML($('#headless'), headless.length ? `<section class="card" style="overflow:hidden;padding-bottom:8px"><div class="card-head sm"><h2>${t('En arrière-plan')}</h2><span class="small muted">claude remote-control</span></div>${sessionRows(headless)}</section>` : '');
@@ -4011,7 +4040,7 @@ async function viewSessions(main) {
     's-key': (el) => send(el.dataset.key, { key: el.dataset.k }),
     's-rc': async (el) => {
       const s = byKey(el.dataset.key);
-      if (!s || s.agent === 'codex') return;
+      if (!s || isOther(s.agent)) return;
       el.disabled = true;
       try { const r = await api('POST', `/api/projects/${enc(s.slug)}/claude/repo/rc${brQ(s.branch)}`); toast(r.url ? t('Remote Control activé') : t('Commande /remote-control envoyée')); loadPreviews(); } catch (e) { fail(e); el.disabled = false; }
     },
@@ -4084,10 +4113,10 @@ async function viewTerminal(main) {
   $('#tfont').textContent = TERM_FONT();
   const pname = (slug) => projects.find((p) => p.slug === slug)?.name || slug;
   const claudeLogo = '<img class="tlogo" src="/logos/claude.svg" alt="" width="16" height="16">';
-  const codexLogo = '<img class="tlogo alogo-codex" src="/logos/codex.svg" alt="" width="16" height="16">';
+  const otherLogo = (a) => `<img class="tlogo alogo-${agentId(a)}" src="/logos/${agentId(a)}.svg" alt="" width="16" height="16">`;
   const pIcon = (slug) => { const p = projects.find((x) => x.slug === slug); return p?.icon ? `<img class="tlogo" src="/api/projects/${enc(slug)}/icon?v=${p.icon}" alt="" width="16" height="16">` : ic('folder', 16, 2); };
   const label = (x) => {
-    if (x.kind === 'repo') return { icon: x.claude ? (x.agent === 'codex' ? codexLogo : claudeLogo) : pIcon(x.slug), text: pname(x.slug), sub: x.claude ? agentShort(x.agent) : 'shell' };
+    if (x.kind === 'repo') return { icon: x.claude ? (isOther(x.agent) ? otherLogo(x.agent) : claudeLogo) : pIcon(x.slug), text: pname(x.slug), sub: x.claude ? agentShort(x.agent) : 'shell' };
     if (x.kind === 'remote') return { icon: claudeLogo, text: pname(x.slug), sub: 'Remote Control' };
     const n = x.name.match(/-(\d+)$/)?.[1];
     const base = x.name.startsWith('helmshell-serveur') ? t('Serveur') : x.slug ? pname(x.slug) : x.name;
@@ -4126,13 +4155,13 @@ async function viewTerminal(main) {
     { label: t('Shell sur le serveur (~)'), icon: 'server', run: () => open({ target: 'new' }) },
     ...projects.map((p) => ({ label: t('Shell dans {name}', { name: p.name }), icon: 'folder', run: () => open({ target: 'new', slug: p.slug }) })),
     ...projects.map((p) => ({ label: t('Claude dans {name}', { name: p.name }), icon: 'spark', run: () => open({ target: 'repo', slug: p.slug }) })),
-    ...(codexOn() ? projects.map((p) => ({ label: t('Codex dans {name}', { name: p.name }), icon: 'term', run: () => open({ target: 'repo', slug: p.slug, agent: 'codex' }) })) : []),
+    ...AGENT_IDS.filter((a) => isOther(a) && agentOn(a)).flatMap((a) => projects.map((p) => ({ label: t('{agent} dans {name}', { agent: agentShort(a), name: p.name }), icon: 'term', run: () => open({ target: 'repo', slug: p.slug, agent: a }) }))),
   ]);
   bind(main, {
     pick: (el) => { if (el.dataset.n !== current) { remember(el.dataset.n); draw(); open({ target: 'session', name: el.dataset.n }); } },
     close: async (el) => {
       const n = el.dataset.n, tm = list.find((x) => x.name === n);
-      if (!await confirmBox(t('Fermer le terminal « {name} » ?', { name: n }), tm?.claude ? (tm.agent === 'codex' ? t('Codex tourne dans cette session : il sera arrêté.') : t('Claude tourne dans cette session : il sera arrêté.')) : t('Les programmes qui tournent dedans seront arrêtés.'), t('Fermer'))) return;
+      if (!await confirmBox(t('Fermer le terminal « {name} » ?', { name: n }), tm?.claude ? (isOther(tm.agent) ? t('{agent} tourne dans cette session : il sera arrêté.', { agent: agentShort(tm.agent) }) : t('Claude tourne dans cette session : il sera arrêté.')) : t('Les programmes qui tournent dedans seront arrêtés.'), t('Fermer'))) return;
       if (n === current) { if (dispose) { dispose(); dispose = null; } gen++; }
       try { await api('DELETE', `/api/terminals/${enc(n)}`); toast(t('Terminal fermé')); } catch (e) { fail(e); }
       await load();
@@ -4481,7 +4510,8 @@ async function viewSettings(main) {
   if (s.agents?.agents) agentsInfo = s.agents;
   const codexInfo = agentDef('codex') || { available: false, bin: s.codex_bin };
   const claudeInfo = agentDef('claude') || { available: true, bin: s.claude_bin };
-  // Délais d'actualisation de l'utilisation, communs à Claude et Codex
+  const agyInfo = agentDef('antigravity') || { available: false, bin: s.antigravity_bin };
+  // Délais d'actualisation de l'utilisation, communs à tous les agents
   const everyOpts = (cur) => [[2, t('Toutes les {n} min', { n: 2 })], [5, t('Toutes les {n} min', { n: 5 })], [10, t('Toutes les {n} min', { n: 10 })], [15, t('Toutes les {n} min', { n: 15 })], [30, t('Toutes les {n} min', { n: 30 })], [60, t('Toutes les heures')], [0, t('Seulement quand l’Accueil est ouvert')]]
     .map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('');
   const codexModes = agentModes('codex');
@@ -4492,8 +4522,8 @@ async function viewSettings(main) {
       <section class="card form-section" data-pane="claude" ${settingsTab === 'claude' ? '' : 'hidden'}>
         <h2><span class="ic2">${ic('spark', 20, 2)}</span>${t('Projets et agents')}</h2>
         <label class="field"><span>${t('Dossier racine des projets')}</span><input name="projects_root" class="mono" value="${esc(s.projects_root)}"><span class="hint">${t('Chaque sous-dossier est un projet. Pour {path} : {cmd}', { path: '<span class="mono">/srv/projets</span>', cmd: '<span class="mono">sudo mkdir -p /srv/projets &amp;&amp; sudo chown $USER: /srv/projets</span>' })}</span></label>
-        <label class="field"><span>${t('Agent par défaut')}</span><select name="default_agent">${[['', t('Automatique')], ['claude', 'Claude Code'], ['codex', 'Codex']].map(([v, l]) => `<option value="${v}" ${v === (s.default_agent || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <span class="hint">${t('Agent proposé pour les tâches de fond et les nouvelles sessions. Automatique : Claude Code s’il est installé, sinon Codex.')}</span></label>
+        <label class="field"><span>${t('Agent par défaut')}</span><select name="default_agent">${[['', t('Automatique')], ...AGENT_IDS.map((a) => [a, AGENT_LABELS[a]])].map(([v, l]) => `<option value="${v}" ${v === (s.default_agent || '') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <span class="hint">${t('Agent proposé pour les tâches de fond et les nouvelles sessions. Automatique : Claude Code s’il est installé, sinon le premier agent installé (Codex, puis Antigravity).')}</span></label>
         <label class="check"><span><b>${t('Vérifier les mises à jour')}</b><small>${t('Interroge GitHub au plus une fois par jour pour savoir si une nouvelle version de Helmshell est publiée. Rien d’autre n’est envoyé.')}</small></span><input type="checkbox" role="switch" class="switch" name="update_check" ${s.update_check !== false ? 'checked' : ''}></label>
         <h3 class="sec-h agent-h">${agentLogo('claude', 22)}Claude Code ${claudeInfo.available ? `<span class="pill sm ok"><span class="dot"></span>${t('Installé')}</span>` : `<span class="pill sm warn"><span class="dot"></span>${t('Introuvable')}</span>`}</h3>
         ${claudeInfo.available ? '' : `<p class="hint" style="margin:0">${t('Commande {bin} introuvable sur le serveur. Installe Claude Code ({cmd}) puis connecte-toi avec {login}, ou indique son chemin ci-dessous.', { bin: `<span class="mono">${esc(claudeInfo.bin || 'claude')}</span>`, cmd: '<span class="mono">curl -fsSL https://claude.ai/install.sh | bash</span>', login: '<span class="mono">claude</span>' })}</p>`}
@@ -4518,6 +4548,19 @@ async function viewSettings(main) {
         </div>
         <label class="field"><span>${t('Actualiser l’utilisation de Codex')}</span><select name="codex_usage_every">${everyOpts(s.codex_usage_every ?? 5)}</select>
           <span class="hint">${t('Chiffres du bouton « Utilisation de Codex » de la barre du haut, lus auprès du compte par le serveur d’application de Codex ({cmd}). Aucun message au modèle : aucun jeton consommé.', { cmd: '<span class="mono">account/rateLimits/read</span>' })}</span></label>
+        <h3 class="sec-h agent-h">${agentLogo('antigravity', 22)}Antigravity ${agyInfo.available ? `<span class="pill sm ok"><span class="dot"></span>${t('Installé')}</span>` : `<span class="pill sm warn"><span class="dot"></span>${t('Introuvable')}</span>`}</h3>
+        ${agyInfo.available && agyInfo.sandbox && !agyInfo.sandbox.ok ? `<div class="notice warn stack" style="gap:8px" id="agy-sbx">
+          <span>${t('Le mode Automatique d’Antigravity n’est pas disponible sur ce serveur : AppArmor y interdit les espaces de noms utilisateur. agy repasse alors en mode « demander », et en tâche de fond ses commandes sont refusées. Seul l’Accès complet fonctionne, sans protection.')}</span>
+          <span>${t('Correctif proposé par agy (il assouplit une protection de tout le système), ou un profil AppArmor qui autorise les espaces de noms pour agy :')}</span><code class="mono">${esc(agyInfo.sandbox.fix || '')}</code>
+          <button type="button" class="btn sm" data-act="agy-sbx" style="align-self:flex-start">${ic('refresh', 16, 2)}${t('Vérifier à nouveau')}</button></div>` : ''}
+        ${agyInfo.available ? `<p class="hint" style="margin:0">${t('Connexion au compte Google : {login} dans un terminal (le lien s’ouvre sur ton ordinateur, puis tu colles le code). Ou une clé API Gemini, voir le README.', { login: '<span class="mono">agy login --no-browser</span>' })}</p>`
+          : `<p class="hint" style="margin:0">${t('Commande {bin} introuvable sur le serveur. Installe Antigravity CLI ({cmd}) puis connecte-toi avec {login}, ou indique son chemin ci-dessous.', { bin: `<span class="mono">${esc(agyInfo.bin || 'agy')}</span>`, cmd: '<span class="mono">curl -fsSL https://antigravity.google/cli/install.sh | bash</span>', login: '<span class="mono">agy login --no-browser</span>' })}</p>`}
+        <div class="fgrid">
+          <label class="field"><span>${t('Exécutable Antigravity')}</span><input name="antigravity_bin" class="mono" value="${esc(s.antigravity_bin || '')}" placeholder="agy"></label>
+          <label class="field"><span>${t('Permissions par défaut d’Antigravity')}</span><select name="antigravity_default_mode">${agentModes('antigravity').map((m) => `<option value="${esc(m.id)}" ${m.id === s.antigravity_default_mode ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>
+        </div>
+        <label class="field"><span>${t('Actualiser l’utilisation d’Antigravity')}</span><select name="antigravity_usage_every">${everyOpts(s.antigravity_usage_every ?? 5)}</select>
+          <span class="hint">${t('Chiffres du bouton « Utilisation d’Antigravity » de la barre du haut, lus auprès du compte avec {cmd}. Aucun message au modèle : aucun jeton consommé.', { cmd: '<span class="mono">agy usage</span>' })}</span></label>
       </section>
       <section class="card form-section" data-pane="deploy" ${settingsTab === 'deploy' ? '' : 'hidden'}>
         <h2><span class="ic2">${ic('upload', 20, 2)}</span>${t('Déploiement')}</h2>
@@ -4569,7 +4612,7 @@ async function viewSettings(main) {
       </section>
       <section class="card form-section" data-pane="notif" ${settingsTab === 'notif' ? '' : 'hidden'}>
         <h2><span class="ic2">${ic('bell', 20, 2)}</span>${t('Notifications')}</h2>
-        <p class="muted small" style="margin:0">${t('Quand une IA (Claude Code ou Codex) pose une question, attend ta validation, s’arrête, ou qu’une tâche se termine.')}</p>
+        <p class="muted small" style="margin:0">${t('Quand une IA (Claude Code, Codex, Antigravity) pose une question, attend ta validation, s’arrête, ou qu’une tâche se termine.')}</p>
         <input type="hidden" name="notify_service" value="${esc(s.notify_service || 'off')}">
         <div class="stack" style="gap:8px"><span class="hint" style="font-weight:500">${t('Service')}</span>
           <div class="seg" role="group" aria-label="${t('Service de notification')}" style="align-self:flex-start">${NSVC().map(([id, l]) => `<button type="button" class="ico" data-act="nsvc" data-s="${id}" aria-pressed="${id === (s.notify_service || 'off')}">${id === 'off' ? ic('x', 18, 2) : `<img class="svc-logo" src="/logos/${id}.svg" alt="" width="20" height="20">`}${l}</button>`).join('')}</div></div>
@@ -4592,7 +4635,7 @@ async function viewSettings(main) {
           <label class="field"><span>${t('URL du webhook')}</span><input name="discord_webhook" type="password" class="mono" autocomplete="off" placeholder="${s.discord_webhook_set ? t('•••••••• (déjà enregistrée — laisse vide pour la garder)') : 'https://discord.com/api/webhooks/…'}"></label>
         </div>
         <label class="field" data-svc-any ${s.notify_service === 'off' ? 'hidden' : ''}><span>${t('Adresse de Helmshell vue depuis le téléphone')}</span><input name="public_url" class="mono" value="${esc(s.public_url || location.origin)}" placeholder="${esc(location.origin)}"><span class="hint">${t('Sert aux liens et aux boutons des notifications. Le téléphone doit être sur le réseau local (ou NetBird).')}</span></label>
-        <label class="check" data-svc-any ${s.notify_service === 'off' ? 'hidden' : ''}><span><b>${t('Prévenir quand l’IA a fini')}</b><small>${t('Quand Claude ou Codex, dans le terminal d’un projet, passe de « travaille » à « en attente » (après au moins 20 s de travail).')}</small></span><input type="checkbox" role="switch" class="switch" name="notify_done" ${s.notify_done !== false ? 'checked' : ''}></label>
+        <label class="check" data-svc-any ${s.notify_service === 'off' ? 'hidden' : ''}><span><b>${t('Prévenir quand l’IA a fini')}</b><small>${t('Quand une IA, dans le terminal d’un projet, passe de « travaille » à « en attente » (après au moins 20 s de travail).')}</small></span><input type="checkbox" role="switch" class="switch" name="notify_done" ${s.notify_done !== false ? 'checked' : ''}></label>
         <div class="row" data-svc-any ${s.notify_service === 'off' ? 'hidden' : ''}><button type="button" class="btn" data-act="ntfy-test">${ic('bell', 18, 2)}${t('Envoyer une notification de test')}</button><span id="ntfy-res" class="small muted"></span></div>
         <div class="row" id="browser-notif"></div>
       </section>
@@ -4978,6 +5021,15 @@ async function viewSettings(main) {
         if (sb?.ok) $('#codex-sbx')?.remove();
       } catch (e) { fail(e); } finally { el.disabled = false; }
     },
+    'agy-sbx': async (el) => {
+      el.disabled = true;
+      try {
+        agentsInfo = await api('GET', '/api/agents?recheck=1');
+        const sb = agentDef('antigravity')?.sandbox;
+        toast(sb?.ok ? t('Mode Automatique d’Antigravity disponible.') : t('Le mode Automatique d’Antigravity n’est toujours pas disponible.'), !sb?.ok);
+        if (sb?.ok) $('#agy-sbx')?.remove();
+      } catch (e) { fail(e); } finally { el.disabled = false; }
+    },
     dprov: (el) => {
       const p = el.dataset.p;
       form.deploy_provider.value = p;
@@ -5019,11 +5071,11 @@ async function viewSettings(main) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     const body = {};
-    for (const k of ['projects_root', 'claude_bin', 'default_mode', 'default_agent', 'codex_bin', 'codex_default_mode', 'coolify_url', 'coolify_public_url', 'coolify_project_uuid', 'coolify_server_uuid', 'coolify_environment', 'domain_suffix', 'ntfy_url', 'public_url',
+    for (const k of ['projects_root', 'claude_bin', 'default_mode', 'default_agent', 'codex_bin', 'codex_default_mode', 'antigravity_bin', 'antigravity_default_mode', 'coolify_url', 'coolify_public_url', 'coolify_project_uuid', 'coolify_server_uuid', 'coolify_environment', 'domain_suffix', 'ntfy_url', 'public_url',
       'deploy_provider', 'dokploy_url', 'dokploy_public_url', 'dokploy_environment_id', 'dokploy_server_id']) body[k] = form[k].value;
     if (form.dokploy_token.value) body.dokploy_token = form.dokploy_token.value;
     body.usage_every = Number(form.usage_every.value);
-    if (form.codex_usage_every) body.codex_usage_every = Number(form.codex_usage_every.value);
+    for (const k of ['codex_usage_every', 'antigravity_usage_every']) if (form[k]) body[k] = Number(form[k].value);
     body.update_check = form.update_check.checked;
     if (form.coolify_token.value) body.coolify_token = form.coolify_token.value;
     Object.assign(body, notifBody());

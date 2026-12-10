@@ -16,8 +16,8 @@
 </div>
 
 Helmshell is a **self-hosted web console** for your own server. Open it from your laptop or your phone and
-you get your projects, their files and Git history, persistent terminals, your **Claude Code** and
-**OpenAI Codex** sessions, and your **Coolify** or **Dokploy** deployments, in one place.
+you get your projects, their files and Git history, persistent terminals, your **Claude Code**,
+**OpenAI Codex** and **Google Antigravity** sessions, and your **Coolify** or **Dokploy** deployments, in one place.
 
 Start an agent on a project, close the tab, and pick it up later from your phone: sessions live in tmux on
 the server, and Helmshell notifies you when an agent is done or waiting for your answer.
@@ -41,7 +41,7 @@ the server, and Helmshell notifies you when an agent is done or waiting for your
     <td width="33%" align="center">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="https://mrddream.github.io/Helmshell/screens/agents-dark.png">
-        <img src="https://mrddream.github.io/Helmshell/screens/agents-light.png" alt="AI sessions: Claude Code and Codex terminals of every project">
+        <img src="https://mrddream.github.io/Helmshell/screens/agents-light.png" alt="AI sessions: Claude Code, Codex and Antigravity terminals of every project">
       </picture>
       <br><sub><b>AI sessions</b></sub>
     </td>
@@ -86,10 +86,10 @@ the server, and Helmshell notifies you when an agent is done or waiting for your
 
 ## Features
 
-### 🤖 Claude Code and Codex, side by side
+### 🤖 Claude Code, Codex and Antigravity, side by side
 
 - One terminal per project and per agent, in **tmux**: close the browser, the agent keeps working.
-- **Open Claude**, **Open Codex**, or **Open AI** with a picker when both are installed.
+- **Open Claude**, **Open Codex**, **Open Antigravity**, or **Open AI** with a picker when several are installed.
 - **Background tasks**: hand off a job, read the result later, get notified at the end.
 - **Live state** (working, waiting for your approval), **usage** of each plan in the top bar, **context**
   used by each session, past **conversations** to read or resume.
@@ -163,6 +163,10 @@ the server, and Helmshell notifies you when an agent is done or waiting for your
   curl -fsSL https://chatgpt.com/codex/install.sh | sh    # or: npm install -g @openai/codex
   codex login --device-auth
   sudo apt install bubblewrap                              # Ubuntu 24.04+: needed by Codex's sandbox
+
+  # Google Antigravity
+  curl -fsSL https://antigravity.google/cli/install.sh | bash
+  agy login --no-browser   # open the link on your computer, then paste the code
   ```
 
 - [ ] A **local network or a VPN** between your devices and the server, and a **fixed IP** for the server
@@ -197,7 +201,7 @@ It then starts Helmshell and prints its address and the initial password. Run it
 | `--projects PATH` | Projects folder |
 | `--port N` | Port of the web interface |
 | `--networks CIDRs` | Networks allowed to connect |
-| `--no-agents-install` | Do not offer to install Claude Code or Codex |
+| `--no-agents-install` | Do not offer to install Claude Code, Codex or Antigravity |
 | `--dry-run` | Show every action without changing anything |
 | `--help` | Show the help |
 
@@ -297,7 +301,7 @@ the image.
 
 > [!NOTE]
 > Agents must be installed **inside your home directory** (for example `~/.local/bin`, where the official
-> installers put `claude` and `codex`): a global npm install under `/usr` is not visible from the container.
+> installers put `claude`, `codex` and `agy`): a global npm install under `/usr` is not visible from the container.
 
 `./install.sh --mode docker` does all of the above for you.
 
@@ -369,29 +373,43 @@ With Coolify or Dokploy, redeploy the resource.
 
 ## AI agents
 
-Claude Code and OpenAI Codex are independent: install one or both. Helmshell finds them in the `PATH` or
-`~/.local/bin` (override with `CLAUDE_BIN` / `CODEX_BIN`). Log each one in once, in a terminal:
-`claude` then `/login`, or `codex login --device-auth`.
+Claude Code, OpenAI Codex and Google Antigravity are independent: install one or more. Helmshell finds them
+in the `PATH` or `~/.local/bin` (override with `CLAUDE_BIN` / `CODEX_BIN` / `ANTIGRAVITY_BIN`). Log each one
+in once, in a terminal: `claude` then `/login`, `codex login --device-auth`, or `agy login --no-browser`.
 
-| | Claude Code | Codex |
-| --- | :---: | :---: |
-| Terminal per project and per branch (tmux) | ✅ | ✅ |
-| Background tasks with notification | ✅ | ✅ |
-| Live state: working, waiting for an answer | ✅ | ✅ |
-| Plan usage in the top bar, without using tokens | ✅ (`/usage`) | ✅ (`account/rateLimits/read`) |
-| Context used by each session | ✅ | ✅ |
-| Past conversations: read, resume | ✅ | ✅ |
-| Permission modes | 5 modes, from "ask" to "auto" | Read only, Automatic, Full access |
-| Remote Control (claude.ai link and QR code) | ✅ | — |
+| | Claude Code | Codex | Antigravity |
+| --- | :---: | :---: | :---: |
+| Terminal per project and per branch (tmux) | ✅ | ✅ | ✅ |
+| Background tasks with notification | ✅ | ✅ | ✅ |
+| Live state: working, waiting for an answer | ✅ | ✅ | ✅ |
+| Plan usage in the top bar, without using tokens | ✅ (`/usage`) | ✅ (`account/rateLimits/read`) | ✅ (`agy usage`) |
+| Context used by each session | ✅ | ✅ | ✅ |
+| Past conversations: read, resume | ✅ | ✅ | ✅ |
+| Permission modes | 5 modes, from "ask" to "auto" | Read only, Automatic, Full access | Plan first, Accept edits, Automatic, Full access |
+| Remote Control (claude.ai link and QR code) | ✅ | — | — |
 
 - **Agents tab of a project**: a terminal on the tmux session of the project, created when needed with the
   agent inside. When the agent exits, you get the project's shell back. Over SSH:
   `tmux -S ~/.config/helmshell/tmux.sock attach -t <Project>` (container) or `tmux attach -t <Project>` (systemd).
 - **Background tasks** run the agent non-interactively. If a repository has its own agent configuration
-  (`.claude/settings.json`, `.mcp.json`, `.codex/config.toml`), Helmshell asks first whether you trust it.
+  (`.claude/settings.json`, `.mcp.json`, `.codex/config.toml`, `.agents/hooks.json`, `.agents/mcp_config.json`),
+  Helmshell asks first whether you trust it.
 - **Parallel branches** (Git tab): one working copy per branch in `<projects>/.branches/`, with its own sessions.
 - **Codex sandbox**: Settings › Agents checks that it starts. On Ubuntu 24.04+, install `bubblewrap`,
   otherwise the Read only and Automatic modes refuse every command.
+- **Antigravity**: Helmshell runs the official `agy` binary as is, in its terminal interface or with
+  `agy --output-format stream-json` for background tasks, and never touches your Google tokens. It adds a
+  status line to the sessions it opens (context, quota, state), only for those sessions. In background tasks,
+  an action that would need your approval is refused without a question: pick Automatic or Full access for
+  tasks that run commands. Without a system keyring (a headless server), `agy` keeps its token in a file in
+  your home. With a Gemini API key instead of a Google account (`GEMINI_API_KEY` and `"modelProvider": "gemini"`
+  in `~/.gemini/antigravity-cli/settings.json`), everything works except the usage figures. Antigravity reads
+  the project's `AGENTS.md`: the new project form can create one. The first time you open it, `agy` asks
+  for a color scheme and whether to share usage data with Google: answer once in its terminal.
+- **Antigravity's Automatic mode** needs user namespaces. On Ubuntu 23.10+, AppArmor forbids them by default
+  (`kernel.apparmor_restrict_unprivileged_userns = 1`): `agy` then falls back to asking, and background tasks
+  have their commands refused. Settings › Agents warns you; the fix is
+  `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (system-wide) or an AppArmor profile for `agy`.
 
 ## Configuration
 
@@ -478,7 +496,7 @@ All optional. systemd: `~/.config/helmshell/helmshell.env`; container: `deploy/.
 | `HELMSHELL_TMUX_SOCKET` | Socket of the host tmux server (container mode) |
 | `HELMSHELL_HOSTNAME` | Displayed server name |
 | `PROJECTS_ROOT` | Projects folder |
-| `CLAUDE_BIN`, `CODEX_BIN` | Paths of the `claude` and `codex` executables |
+| `CLAUDE_BIN`, `CODEX_BIN`, `ANTIGRAVITY_BIN` | Paths of the `claude`, `codex` and `agy` executables |
 | `HELMSHELL_UPDATE_CHECK=0` | Do not check GitHub for new releases |
 | `COOLIFY_URL`, `COOLIFY_TOKEN`, `DOKPLOY_URL`, `DOKPLOY_TOKEN` | Deployment tool (also in Settings) |
 
@@ -542,5 +560,6 @@ Releases: bump [`VERSION`](VERSION), tag `vX.Y.Z` and push the tag; the
 Helmshell is released under the [MIT](LICENSE) license. Bundled libraries, icons and fonts keep their own
 licenses: see [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Helmshell is an independent project, **not affiliated with Anthropic or OpenAI**. Claude and Claude Code are
-trademarks of Anthropic; OpenAI and Codex are trademarks of OpenAI.
+Helmshell is an independent project, **not affiliated with Anthropic, OpenAI or Google**. Claude and Claude
+Code are trademarks of Anthropic; OpenAI and Codex are trademarks of OpenAI; Google and Antigravity are
+trademarks of Google LLC.

@@ -453,7 +453,7 @@ def main():
                 # Registre des agents
                 info = c.call("GET", "/api/agents")
                 ids = [a["id"] for a in info["agents"]]
-                assert ids == ["claude", "codex"], info
+                assert ids == ["claude", "codex", "antigravity"], info
                 assert info["default_agent"] in ids, info
                 cx = info["agents"][1]
                 assert cx["label"] == "Codex" and cx["default_mode"] == "auto", cx
@@ -693,7 +693,7 @@ def main():
                     events._notify_transitions([], [], [r0])
                     events._notify_transitions([], [], [dict(r0, status="waiting", question="ls ?")])
                     events._notify_transitions([], [], [dict(r0, status="waiting", question="ls ?")])
-                    assert sent == [(I18N("{name} : Codex attend ta validation", name="Y"), "ls ?")], sent
+                    assert sent == [(I18N("{name} : {agent} attend ta validation", name="Y", agent="Codex"), "ls ?")], sent
                     events._notify_transitions([], [], [r0])
                     events._busy_since["codex:y"] = now - 30
                     events._notify_transitions([], [], [dict(r0, status="idle")])
@@ -712,6 +712,209 @@ def main():
                     assert c.call("GET", "/api/agents")["default_agent"] == "claude"
                 c.call("PUT", "/api/settings", {"default_agent": "", "codex_default_mode": "auto"})
             check("Codex : agents, commandes, sortie JSONL, historique, sessions, tâches, réglages", agents_codex)
+
+            def agents_antigravity():
+                import sqlite3
+                sys.path.insert(0, str(ROOT))
+                from helmshell import antigravity as AG, agents as AGS, tasks as T, config as CFG
+                from helmshell.i18n import _ as I18N
+                info = c.call("GET", "/api/agents")
+                ag = info["agents"][2]
+                assert ag["id"] == "antigravity" and ag["label"] == "Antigravity" and ag["default_mode"] == "auto", ag
+                assert [m["id"] for m in ag["modes"]] == ["plan", "accept-edits", "auto", "full-access"], ag
+                assert ag["remote_control"] is False and ag["report_mode"] == "plan" and ag["usage"] is True, ag
+                # Commandes construites
+                orig_bin = AG.bin
+                AG.bin = lambda: "agy"
+                try:
+                    assert AG.cmd_exec("/p", "auto") == ["agy", "--output-format", "stream-json", "--mode", "auto"]
+                    assert AG.cmd_exec("/p", "full-access") == ["agy", "--output-format", "stream-json",
+                                                                "--dangerously-skip-permissions"]
+                    cmd = AG.cmd_interactive("/nulle-part", "plan", cont=True)
+                    assert cmd[:3] == ["agy", "--mode", "plan"] and "--continue" not in cmd, cmd  # rien à reprendre
+                    sl = json.loads(cmd[cmd.index("--settings") + 1])["statusLine"]
+                    assert sl["type"] == "command" and "agy_statusline.py" in sl["command"] and sl["stack_with_default"], sl
+                    cmd = AG.cmd_interactive("/p", "accept-edits", resume_id="c0ffee00-1111")
+                    assert cmd[1:5] == ["--mode", "accept-edits", "--conversation", "c0ffee00-1111"], cmd
+                finally:
+                    AG.bin = orig_bin
+                # Sortie stream-json (exemples de la documentation : init, step_update, result)
+                sample = [
+                    '{"event":"init","conversation_id":"conv-1234","init":{"cwd":"/p","tools":["run_command"],"permission_mode":"request-review"}}',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":0,"state":"DONE","step_type":"user_input"}}',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":1,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"ls -la"},"output":"a.py"}}}',
+                    'Action refusée : validation impossible en mode print',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"Fini"}}',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":" !"}}',
+                    '{"event":"step_update","step_update":{"conversation_id":"conv-1234","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"\\n","usage":{"output_tokens":3}}}',
+                    '{"event":"result","result":{"conversation_id":"conv-1234","status":"SUCCESS","response":"Fini !","duration_seconds":4.5,"num_turns":1,"usage":{"input_tokens":10,"output_tokens":3,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":13}}}',
+                ]
+                ev, res = AG.parse_exec(sample)
+                assert res["text"] == "Fini !" and res["error"] is False and res["turns"] == 1 and res["duration"] == 4.5, res
+                tools = [e for e in ev if e["k"] == "tool"]
+                assert tools == [{"k": "tool", "name": I18N("Commande"), "detail": "ls -la"}], ev
+                assert {"k": "text", "t": "Fini !"} in ev and {"k": "text", "t": "Action refusée : validation impossible en mode print"} in ev, ev
+                assert AG.parse_exec(sample[:6])[1] is None  # pas fini
+                assert AG._clean("Ajouté dans [calc.py](file:///p/calc.py#L5-L6), voir [doc](https://x.y)") == \
+                    "Ajouté dans `calc.py`, voir [doc](https://x.y)"
+                # Échec d'authentification (sortie réelle d'agy 1.5.28 sans connexion)
+                ev, res = AG.parse_exec(["Error: authentication required. Run 'agy' to log in, then retry.",
+                                         '{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"finished_reason":"error"}}'])
+                assert res["error"] is True and res["text"] == "authentication failed or timed out", res
+                # Sorties réelles d'agy 1.5.28 (tests/fixtures/antigravity) : tâche dont la commande est refusée
+                # (mode auto indisponible sous AppArmor, réponse vide, denied_actions, journal glog sur stderr)
+                fx = ROOT / "tests" / "fixtures" / "antigravity"
+                real = (fx / "task.jsonl").read_text().splitlines() + [
+                    "W1210 11:04:56.925442       1 composite_token_storage.go:699] Failed to load stored token from keyring, falling back to file"
+                ] + (fx / "task.err").read_text().splitlines()
+                ev, res = AG.parse_exec(real)
+                assert [(e["name"], e["detail"]) for e in ev if e["k"] == "tool"] == [(I18N("Lecture"), "hello.py"), (I18N("Commande"), "ls")], ev
+                assert res["error"] is False and "Bash" in res["text"] and res["conversation_id"].startswith("0a1b2c3d"), res
+                assert not any("keyring" in e.get("t", "") for e in ev) and any("AppArmor" in e.get("t", "") for e in ev), ev
+                # `agy usage --json` réel : groupes de modèles et leurs limites
+                live = AG.limits_out(json.loads((fx / "usage.json").read_text()), 5)
+                assert [(x["label"], x["used"]) for x in live["limits"]] == [
+                    (I18N("Session ({n} h)", n=5) + " · Claude, GPT", 0.0), (I18N("Session ({n} h)", n=5) + " · Gemini", 0.0),
+                    (I18N("Semaine") + " · Claude, GPT", 0.0), (I18N("Semaine") + " · Gemini", 0.0)], live
+                assert live["limits"][1]["resets_at"] == 1796918710, live
+                msgs = AG._transcript_messages(fx / "transcript.jsonl", "/home/user/projets/demo")
+                assert [(m["role"], m.get("detail", m["text"][:9])) for m in msgs] == [
+                    ("user", "Lis hello"), ("tool", "hello.py"), ("tool", "ls")], msgs
+                f = tmp / "tache-agy.jsonl"
+                f.write_text("\n".join(sample) + "\n")
+                assert T._parse(f, "antigravity")[1]["text"] == "Fini !"
+                assert ".agents/hooks.json" in T.TRUST_FILES and ".codex/config.toml" in T.TRUST_FILES
+                # Historique : base conversation_summaries.db d'agy (schéma d'agy 1.5.28)
+                old = os.environ.get("ANTIGRAVITY_CLI_HOME")
+                ah = tmp / "agy-home"
+                ah.mkdir()
+                proj = tmp / "projets" / slug
+                con = sqlite3.connect(ah / "conversation_summaries.db")
+                con.execute("CREATE TABLE `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT \"\",`preview` text NOT NULL DEFAULT \"\",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,`workspace_uris` text NOT NULL,`status` text NOT NULL DEFAULT \"\",`source` text NOT NULL DEFAULT \"\",`project_id` text NOT NULL DEFAULT \"\",`agent_name` text NOT NULL DEFAULT \"\",`parent_conversation_id` text NOT NULL DEFAULT \"\",`nesting_depth` integer NOT NULL DEFAULT 0,`battle_id` text NOT NULL DEFAULT \"\",`winning_conversation_id` text NOT NULL DEFAULT \"\",`not_fully_idle` numeric NOT NULL DEFAULT false,`killed` numeric NOT NULL DEFAULT false,`last_user_input_time` datetime NOT NULL,`last_user_input_step_index` integer NOT NULL DEFAULT -1,`app_data_dir` text NOT NULL DEFAULT \"\",`raw_summary` blob,`group_id` text NOT NULL DEFAULT \"\",PRIMARY KEY (`conversation_id`))")
+                con.execute("CREATE VIRTUAL TABLE conversations_fts USING fts5(conversation_id UNINDEXED, chunk_index UNINDEXED, chunk_first_step UNINDEXED, chunk_last_step UNINDEXED, last_modified_time UNINDEXED, step_count UNINDEXED, last_step_created_at UNINDEXED, archived UNINDEXED, user_step_byte_offsets UNINDEXED, agent_step_byte_offsets UNINDEXED, title, workspace, project, user_body, agent_body)")
+                rows = [("conv-aaaa-1111", "Ajoute un test", "", 6, "2026-12-10 09:00:00.123456789+00:00", json.dumps([f"file://{proj}"]), "", ""),
+                        ("conv-bbbb-2222", "", "Corrige le bug\nsuite", 4, "2026-12-10 10:00:00+00:00", json.dumps([f"file://{proj}"]), "print", ""),
+                        ("conv-cccc-3333", "Ailleurs", "", 2, "2026-12-10 11:00:00+00:00", json.dumps(["file:///ailleurs"]), "", ""),
+                        ("conv-dddd-4444", "Sous-agent", "", 2, "2026-12-10 12:00:00+00:00", json.dumps([f"file://{proj}"]), "", "conv-aaaa-1111")]
+                for r in rows:
+                    con.execute("INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, source, parent_conversation_id, last_user_input_time) VALUES (?,?,?,?,?,?,?,?,?)", r + (r[4],))
+                con.execute("INSERT INTO conversations_fts (conversation_id, chunk_index, user_step_byte_offsets, user_body, agent_body) VALUES (?,?,?,?,?)",
+                            ("conv-aaaa-1111", 0, "[0, 40]", "Ajoute un test", "Test ajouté."))
+                con.commit()
+                con.close()
+                os.environ["ANTIGRAVITY_CLI_HOME"] = str(ah)
+                try:
+                    h = AG.history(proj)
+                    assert [x["id"] for x in h] == ["conv-bbbb-2222", "conv-aaaa-1111"], h
+                    assert h[0]["title"] == "Corrige le bug" and h[0]["task"] is True and h[0]["agent"] == "antigravity", h
+                    assert h[1]["prompts"] == 2 and h[1]["task"] is False and abs(h[1]["mtime"] - 1796893200.123456) < 1, h
+                    tr = AG.transcript(proj, "conv-aaaa-1111")
+                    assert [(m["role"], m["text"]) for m in tr["messages"]] == [("user", "Ajoute un test"), ("assistant", "Test ajouté.")], tr
+                    assert AG.find(proj, "conv-cccc-3333") is None and AG.find(proj, "../x") is None
+                    assert AG.has_conversation(proj) and not AG.has_conversation(tmp / "nulle-part")
+                    allc = AG.history_all(tmp / "projets")
+                    assert {x["id"] for x in allc} == {"conv-aaaa-1111", "conv-bbbb-2222"} and all(x["slug"] == slug for x in allc), allc
+                    assert isinstance(c.call("GET", f"/api/projects/{slug}/agents/history?agent=antigravity"), list)
+                    # Transcript écrit par agy (lecture défensive)
+                    tdir = ah / "brain" / "conv-bbbb-2222" / ".system_generated" / "logs"
+                    tdir.mkdir(parents=True)
+                    (tdir / "transcript.jsonl").write_text("\n".join(json.dumps(x) for x in [
+                        {"type": "user_input", "content": "Corrige le bug"},
+                        {"type": "tool", "tool_info": {"name": "run_command", "parameters": {"CommandLine": "pytest"}}},
+                        {"type": "agent_response", "content": [{"text": "Corrigé."}]}, "pas un objet"]) + "\nxx\n")
+                    tr = AG.transcript(proj, "conv-bbbb-2222")
+                    assert [(m["role"], m.get("detail", m["text"])) for m in tr["messages"]] == [
+                        ("user", "Corrige le bug"), ("tool", "pytest"), ("assistant", "Corrigé.")], tr
+                finally:
+                    if old is None:
+                        os.environ.pop("ANTIGRAVITY_CLI_HOME", None)
+                    else:
+                        os.environ["ANTIGRAVITY_CLI_HOME"] = old
+                os.environ["ANTIGRAVITY_CLI_HOME"] = str(tmp / "absent")
+                try:
+                    assert AG.history(proj) == [] and AG.history_all(tmp / "projets") == []
+                finally:
+                    if old is None:
+                        os.environ.pop("ANTIGRAVITY_CLI_HOME", None)
+                    else:
+                        os.environ["ANTIGRAVITY_CLI_HOME"] = old
+                # Ligne d'état : fiche par conversation, puis état, contexte et limites
+                data = tmp / "agy-data"
+                payload = {"cwd": str(proj), "conversation_id": "conv-eeee-5555", "agent_state": "working",
+                           "model": {"display_name": "Gemini 4 Neon"},
+                           "context_window": {"context_window_size": 1000000, "used_percentage": 12.5,
+                                              "current_usage": {"input_tokens": 100000, "cache_read_input_tokens": 25000}},
+                           "quota": {"gemini-weekly": {"remaining_fraction": 0.75, "reset_time": "2026-12-14T00:00:00Z"},
+                                     "gemini-5h": {"remaining_fraction": 0.4, "reset_in_seconds": 3600},
+                                     "claude-weekly": {"remaining_fraction": 1, "disabled": True}},
+                           "plan_tier": "pro", "tool_confirmation_pending": False}
+                out = subprocess.run([sys.executable, str(ROOT / "helmshell" / "agy_statusline.py")], input=json.dumps(payload),
+                                     capture_output=True, text=True, env=dict(os.environ, HELMSHELL_DATA=str(data)), timeout=20)
+                assert out.returncode == 0 and "12%" in out.stdout, out
+                card = json.loads((data / "usage" / "antigravity" / "conv-eeee-5555.json").read_text())
+                assert card["state"] == "working" and card["cwd"] == str(proj), card
+                orig_data = CFG.DATA_DIR
+                CFG.DATA_DIR = data
+                try:
+                    assert AG.live_status(proj, 0, "") == ("busy", "")
+                    ctx = AG.session_context(proj)
+                    assert ctx["size"] == 1000000 and ctx["tokens"] == 125000 and ctx["used"] == 12.5, ctx
+                    assert AG.session_context(proj, since=time.time() + 60) is None
+                    card.update(state="idle", pending=True)
+                    (data / "usage" / "antigravity" / "conv-eeee-5555.json").write_text(json.dumps(card))
+                    assert AG.live_status(proj, 0, "") == ("waiting", I18N("Validation demandée"))
+                    card.update(pending=False)
+                    (data / "usage" / "antigravity" / "conv-eeee-5555.json").write_text(json.dumps(card))
+                    assert AG.live_status(proj, 0, "") == ("idle", "")
+                    assert AG.live_status(tmp / "nulle-part", 0, "x\nesc to interrupt") == ("busy", "")  # repli : écran
+                    lim = AG.last_limits()
+                    assert lim["plan"] == "pro" and [(x["label"], x["used"], x["window"]) for x in lim["limits"]] == [
+                        (I18N("Session ({n} h)", n=5) + " · Gemini", 60.0, 18000), (I18N("Semaine") + " · Gemini", 25.0, 604800)], lim
+                    assert lim["limits"][1]["resets_at"] == 1797206400, lim
+                finally:
+                    CFG.DATA_DIR = orig_data
+                # `agy usage --json` (forme non documentée) : liste de groupes, pourcentages
+                live = AG.limits_out({"plan_tier": "ultra", "quotas": [{"model_group": "Claude", "window": "weekly", "remaining_percent": 90,
+                                                                         "reset_time": 1797000000}]}, 5)
+                assert live == {"plan": "ultra", "updated": 5, "limits": [{"id": "agy_claude", "label": I18N("Semaine") + " · Claude",
+                                                                           "used": 10.0, "resets_at": 1797000000, "window": 604800}]}, live
+                assert isinstance(c.call("GET", "/api/agents/antigravity/usage")["limits"], list)
+                c.call("GET", "/api/agents/bidon/usage", expect=400)
+                # Sessions, notifications, réglages
+                from helmshell import claude as CL, events
+                assert CL.repo_session("x", "antigravity") == "agy-x" and CL.repo_session("agy-x") == "depot-agy-x"
+                assert CL.repo_key("x", None, "antigravity") == "antigravity:x"
+                st = c.call("GET", f"/api/projects/{slug}/claude/repo?agent=antigravity")
+                assert st["exists"] is False and st["name"] == "agy-" + slug, st
+                c.call("POST", f"/api/projects/{slug}/claude/repo/rc?agent=antigravity", {}, expect=400)
+                c.call("POST", f"/api/projects/{slug}/claude/repo/open?agent=antigravity", {"mode": "read-only"}, expect=400)
+                sent = []
+                orig_send = events.notify.send
+                events.notify.send = lambda title, *a, **k: sent.append((title, a[0] if a else "", k.get("click", "")))
+                orig_url = events.notify.public_url
+                events.notify.public_url = lambda: "https://h"
+                try:
+                    r0 = {"slug": "y", "key": "antigravity:y", "agent": "antigravity", "name": "Y", "claude": True,
+                          "started": time.time() - 600, "status": "busy"}
+                    events._prev = None
+                    events._notify_transitions([], [], [r0])
+                    events._notify_transitions([], [], [dict(r0, status="waiting", question="Validation")])
+                    assert sent == [(I18N("{name} : {agent} attend ta validation", name="Y", agent="Antigravity"), "Validation",
+                                     "https://h/#/projets/y/claude?agent=antigravity")], sent
+                finally:
+                    events.notify.send, events.notify.public_url = orig_send, orig_url
+                    events._prev = None
+                c.call("PUT", "/api/settings", {"antigravity_default_mode": "read-only"}, expect=400)
+                c.call("PUT", "/api/settings", {"antigravity_usage_every": 7}, expect=400)
+                c.call("PUT", "/api/settings", {"default_agent": "antigravity", "antigravity_default_mode": "plan",
+                                                "antigravity_usage_every": 15})
+                s = c.call("GET", "/api/settings")
+                assert s["default_agent"] == "antigravity" and s["antigravity_default_mode"] == "plan", s
+                assert s["antigravity_usage_every"] == 15 and s["antigravity_modes"] == ["plan", "accept-edits", "auto", "full-access"], s
+                c.call("PUT", "/api/settings", {"default_agent": "", "antigravity_default_mode": "auto", "antigravity_usage_every": 5})
+                assert AGS.get("antigravity").default_mode() == "auto"
+            check("Antigravity : commandes, sortie stream-json, historique, ligne d'état, limites, réglages", agents_antigravity)
 
             def language():
                 # Nouvelle installation (dossier de données neuf) : anglais
@@ -858,6 +1061,77 @@ def main():
                     (tmp / "projets" / slug / "codex.txt").unlink(missing_ok=True)
                     subprocess.run(["tmux", "-S", sock, "kill-server"], capture_output=True)
             check("Codex simulé : session interactive, tâche, relance, message de commit", fake_codex)
+
+            def fake_agy():
+                # Faux binaire `agy` : session interactive (dort), tâche et message de commit (stream-json),
+                # effacement de la conversation du message de commit
+                fake = tmp / "faux-agy" / "agy"
+                fake.parent.mkdir()
+                args_f = fake.parent / "args.txt"
+                fake.write_text("#!/bin/sh\n"
+                                f"echo \"$@\" >> {args_f}\n"
+                                "if [ \"$1\" = conversations ]; then exit 0; fi\n"
+                                "if [ \"$1\" = --output-format ]; then\n"
+                                "  cat > /dev/null\n"
+                                "  echo '{\"event\":\"init\",\"conversation_id\":\"conv-fake-0001\",\"init\":{}}'\n"
+                                "  echo '{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-fake-0001\",\"status\":\"SUCCESS\",\"response\":\"Fait par le faux Antigravity\",\"duration_seconds\":1,\"num_turns\":1,\"usage\":{}}}'\n"
+                                "  exit 0\n"
+                                "fi\n"
+                                "exec sleep 60\n")
+                fake.chmod(0o755)
+                import shutil as sh
+                if not sh.which("tmux"):
+                    print("       (tmux absent : test sauté)")
+                    return
+                sock = str(tmp / "tmux.sock")
+                subprocess.run(["tmux", "-S", sock, "new-session", "-d", "-s", "_garde"], check=True)
+                c.call("PUT", "/api/settings", {"antigravity_bin": str(fake)})
+                try:
+                    assert c.call("GET", "/api/agents")["agents"][2]["available"] is True
+                    st = c.call("POST", f"/api/projects/{slug}/claude/repo/open?agent=antigravity", {"mode": "plan"})
+                    assert st["exists"] and st["agent"] == "antigravity" and st["name"] == "agy-" + slug, st
+                    for _ in range(40):
+                        if c.call("GET", f"/api/projects/{slug}/claude/repo?agent=antigravity")["alive"]:
+                            break
+                        time.sleep(0.25)
+                    else:
+                        raise AssertionError("Antigravity ne tourne pas dans sa session")
+                    assert "--mode plan --settings" in args_f.read_text(), args_f.read_text()
+                    repos = [r for r in c.call("GET", "/api/repo-sessions") if r["slug"] == slug]
+                    assert [(r["agent"], r["key"]) for r in repos] == [("antigravity", "antigravity:" + slug)], repos
+                    terms = [t for t in c.call("GET", "/api/terminals") if t["name"] == "agy-" + slug]
+                    assert terms and terms[0]["agent"] == "antigravity" and terms[0]["slug"] == slug, terms
+                    copies = c.call("GET", f"/api/projects/{slug}/branches")
+                    assert all(set(x["agents"]) == {"codex", "antigravity"} for x in copies), copies
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/kill?agent=antigravity", {})
+                    t = c.call("POST", f"/api/projects/{slug}/tasks", {"prompt": "Dis bonjour", "agent": "antigravity"})
+                    assert t["agent"] == "antigravity" and t["mode"] == "auto", t
+                    for _ in range(60):
+                        t = c.call("GET", f"/api/tasks/{t['id']}")
+                        if t["status"] != "running":
+                            break
+                        time.sleep(0.25)
+                    assert t["status"] == "ok" and t["result"]["text"] == "Fait par le faux Antigravity", t
+                    assert "--output-format stream-json --mode auto" in args_f.read_text()
+                    t2 = c.call("POST", f"/api/tasks/{t['id']}/retry", {})
+                    assert t2["agent"] == "antigravity" and t2["mode"] == "auto", t2
+                    for _ in range(60):
+                        if c.call("GET", f"/api/tasks/{t2['id']}")["status"] != "running":
+                            break
+                        time.sleep(0.25)
+                    c.call("PUT", "/api/settings", {"default_agent": "antigravity"})
+                    c.call("PUT", f"/api/projects/{slug}/file?path=agy.txt", {"content": "x\n"})
+                    assert c.call("POST", f"/api/projects/{slug}/git/suggest", {})["message"] == "Fait par le faux Antigravity"
+                    assert "--mode plan --disable-slash-commands" in args_f.read_text()
+                    assert "conversations clean --yes conv-fake-0001" in args_f.read_text()
+                finally:
+                    c.call("PUT", "/api/settings", {"antigravity_bin": "", "default_agent": ""})
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/kill?agent=antigravity", {})
+                    subprocess.run(["git", "-C", str(tmp / "projets" / slug), "reset", "-q", "--", "agy.txt"],
+                                   capture_output=True)
+                    (tmp / "projets" / slug / "agy.txt").unlink(missing_ok=True)
+                    subprocess.run(["tmux", "-S", sock, "kill-server"], capture_output=True)
+            check("Antigravity simulé : session interactive, tâche, relance, message de commit", fake_agy)
 
             def coolify_guard():
                 c.call("DELETE", "/api/deploy/apps/abc123", {}, expect=400)          # sans confirmation

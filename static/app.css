@@ -1298,7 +1298,7 @@ fieldset.modes.grid .mode input { margin-top: 1px; }
 .claude-chip.warn .txt b { color: var(--m-warn, #B26A00); }
 .claude-chip.err .txt b { color: var(--m-error); }
 .ai-chips + .health, .ai-chips + .health .gauges { margin-left: 0; }
-.codex-chip .cc-ring .val { stroke: var(--m-on-surface); }
+.other-chip .cc-ring .val { stroke: var(--m-on-surface); }
 .gauges { padding: 0 14px 0 10px; }
 @media (max-width: 900px) { .claude-chip { height: 48px; gap: 6px; padding: 0 8px 0 6px; } .claude-chip .txt span, .claude-chip > svg { display: none; } .cc-ring, .cc-ring svg { width: 32px; height: 32px; } }
 .cpop { width: min(360px, calc(100vw - 24px)); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
@@ -1715,14 +1715,14 @@ dialog.agentdlg h2 { font-size: 22px; line-height: 28px; }
 .agent-tile .dot { position: absolute; top: 12px; right: 12px; }
 .amini { display: inline-flex; align-items: center; gap: 4px; }
 
-/* Téléphone, deux IA installées : les deux boutons d'utilisation sur leur propre ligne (moitié chacun),
-   les jauges du serveur sur la ligne suivante, pleine largeur */
+/* Téléphone, plusieurs IA installées (classe « multi » posée par showUsageChips) : les boutons d'utilisation
+   sur leur propre ligne (parts égales), les jauges du serveur sur la ligne suivante, pleine largeur */
 @media (max-width: 700px) {
-  .topbar:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) { grid-template-areas: "s s a" "c c c" "h h h"; row-gap: 8px; }
-  .topbar > .ai-chips:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-  .ai-chips:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) .claude-chip { width: 100%; justify-content: flex-start; min-width: 0; }
+  .topbar.multi-ai { grid-template-areas: "s s a" "c c c" "h h h"; row-gap: 8px; }
+  .topbar > .ai-chips.multi { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+  .ai-chips.multi .claude-chip { width: 100%; justify-content: flex-start; min-width: 0; }
 }
-/* Ordinateur : barre du haut sur une seule ligne, même avec les deux boutons d'utilisation (Claude, Codex) ;
+/* Ordinateur : barre du haut sur une seule ligne, même avec plusieurs boutons d'utilisation (Claude, Codex…) ;
    la recherche rétrécit, puis les boutons et les jauges perdent leur petit libellé */
 @media (min-width: 901px) {
   .topbar { flex-wrap: nowrap; }
@@ -1730,11 +1730,11 @@ dialog.agentdlg h2 { font-size: 22px; line-height: 28px; }
   .topbar > .ai-chips, .topbar > .health, .topbar > .avatar { flex: none; }
 }
 @media (min-width: 901px) and (max-width: 1360px) {
-  .ai-chips:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) .claude-chip { gap: 6px; padding: 0 10px 0 8px; }
-  .ai-chips:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) .claude-chip > svg { display: none; }
+  .ai-chips.multi .claude-chip { gap: 6px; padding: 0 10px 0 8px; }
+  .ai-chips.multi .claude-chip > svg { display: none; }
 }
 @media (min-width: 901px) and (max-width: 1180px) {
-  .ai-chips:has(#codex-chip:not([hidden])):has(#claude-chip:not([hidden])) .claude-chip .txt span { display: none; }
+  .ai-chips.multi .claude-chip .txt span { display: none; }
   .gauge .txt span { display: none; }
   .topbar > .cmdk kbd { display: none; }
 }

@@ -50,10 +50,12 @@ See `static/logos/CREDITS.txt`:
 | Technologies android, docker, golang, html5, java, node-js, python, rust, typescript; notification services (gotify, ntfy, discord) | [selfh.st icons](https://selfh.st/icons/) ([repository](https://github.com/selfhst/icons)), © selfh.st | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Avalonia | Avalonia UI | brand logo |
 | Codex (`codex.svg`, OpenAI logo) | [Simple Icons](https://simpleicons.org) 15.22.0 (last release that ships it), `fill` added | CC0 1.0 |
+| Antigravity (`antigravity.svg`, colour logo) | [LobeHub Icons](https://github.com/lobehub/lobe-icons) 1.107.0 (`@lobehub/icons-static-svg`), size and style attributes removed | MIT |
 
 The selfh.st icons are reproduced without modifying the drawing; only the way the SVG file is written may
 differ from the current version of the original repository (style attributes). They remain under CC BY 4.0,
-without warranty, as that license provides. Trademarks (Claude, OpenAI, Codex, GitHub, GitLab, Discord,
+without warranty, as that license provides. Trademarks (Claude, OpenAI, Codex, Google, Antigravity, GitHub, GitLab, Discord,
 Coolify, Dokploy…) remain the property of their owners; their logos are used only to identify them.
 OpenAI and Codex are trademarks of OpenAI.
+Google and Antigravity are trademarks of Google LLC.
 Helmshell is not affiliated with any of them.

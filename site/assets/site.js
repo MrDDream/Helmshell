@@ -18,11 +18,11 @@
   var META = {
     en: {
       title: 'Helmshell · Drive your Linux server from any browser',
-      desc: 'Helmshell is a self-hosted web console to drive your Linux server from a browser or a phone: projects, Git, terminals, Claude Code and OpenAI Codex sessions in tmux, Coolify and Dokploy deployments.'
+      desc: 'Helmshell is a self-hosted web console to drive your Linux server from a browser or a phone: projects, Git, terminals, Claude Code, OpenAI Codex and Google Antigravity sessions in tmux, Coolify and Dokploy deployments.'
     },
     fr: {
       title: 'Helmshell · Pilote ton serveur Linux depuis n’importe quel navigateur',
-      desc: 'Helmshell est une console web auto-hébergée pour piloter ton serveur Linux depuis le navigateur ou le téléphone : projets, Git, terminaux, sessions Claude Code et OpenAI Codex dans tmux, déploiements Coolify et Dokploy.'
+      desc: 'Helmshell est une console web auto-hébergée pour piloter ton serveur Linux depuis le navigateur ou le téléphone : projets, Git, terminaux, sessions Claude Code, OpenAI Codex et Google Antigravity dans tmux, déploiements Coolify et Dokploy.'
     }
   };
 

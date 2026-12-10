@@ -1336,7 +1336,8 @@ void main() {
           [60 * 150, ALEX, 'Initial commit', 'tag: v0.1.0', [['pyproject.toml', 20, 0], ['app/main.py', 8, 0]]],
         ]),
       },
-      repo: { claude: { alive: true, status: 'idle', rc: false, created: min(60 * 3), since: min(14), context: { used: 61, size: 200000, tokens: 122000 } } },
+      repo: { claude: { alive: true, status: 'idle', rc: false, created: min(60 * 3), since: min(14), context: { used: 61, size: 200000, tokens: 122000 } },
+        antigravity: { alive: true, status: 'idle', created: min(38), context: { used: 9, size: 1000000, tokens: 92000 } } },
       // Background session (claude remote-control) waiting for a Yes / No answer
       headless: { phase: 'question', question: L('Lancer `uv run alembic upgrade head` sur la base de dev ? [y/N]', 'Run `uv run alembic upgrade head` on the dev database? [y/N]'), started: min(23), mode: 'default', url: 'https://claude.ai/code/session_01demoLedger7Kq' },
       history: {
@@ -1344,6 +1345,10 @@ void main() {
           { title: L('Rendre « payer une facture » idempotent', 'Make "pay invoice" idempotent'), m: 60 * 2 + 10, prompts: 4 },
           { title: L('Ajoute un endpoint /health pour Coolify', 'Add a /health endpoint for Coolify'), m: 60 * 7 + 5, prompts: 2 },
           { title: L('Revue de la migration des montants en centimes', 'Review the money-in-cents migration'), m: 60 * 53, prompts: 6 },
+        ],
+        antigravity: [
+          { title: L('Limite de débit sur /invoices', 'Rate limiting on /invoices'), m: 38, prompts: 2 },
+          { title: L('Explique le calcul des taxes', 'Explain the tax computation'), m: 60 * 26, prompts: 3 },
         ],
       },
     });
@@ -1612,6 +1617,7 @@ index 2b7d4e0..e01f9c3 100644
       [23, L('Session Claude démarrée sur Ledger API (mode Demander à chaque action)', 'Claude session started on Ledger API (mode Ask before each action)'), 'claude', 'ledger-api'],
       [34, L('Commit « Show the deployment date on project cards » sur atlas-web', 'Commit "Show the deployment date on project cards" on atlas-web'), 'git', 'atlas-web'],
       [47, L('Session tmux « atlas-web » ouverte (Atlas)', 'tmux session "atlas-web" opened (Atlas)'), 'claude', 'atlas-web'],
+      [38, L('Session tmux « agy-ledger-api » ouverte (Ledger API)', 'tmux session "agy-ledger-api" opened (Ledger API)'), 'claude', 'ledger-api'],
       [52, L('Session tmux « codex-tidy » ouverte (tidy)', 'tmux session "codex-tidy" opened (tidy)'), 'claude', 'tidy'],
       [60 * 2, L('Commit « Invoices: mark as paid is idempotent » sur ledger-api', 'Commit "Invoices: mark as paid is idempotent" on ledger-api'), 'git', 'ledger-api'],
       [60 * 2 - 5, L('Déploiement de ledger-api lancé sur Coolify', 'Deployment of ledger-api started on Coolify'), 'deploy', null],

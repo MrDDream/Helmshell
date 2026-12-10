@@ -62,8 +62,10 @@ def tmux_slug(slug):
 
 def child_env():
     env = {k: v for k, v in os.environ.items() if k not in CHILD_ENV_DROP}
-    extra = [str(config.HOME / ".local" / "bin"), str(Path(config.get("claude_bin")).parent),
-             str(Path(config.get("codex_bin")).parent)]
+    from . import agents
+    # Dossiers des binaires des agents (un nom sans chemin n'ajoute rien : pas de « . » dans le PATH)
+    extra = [str(config.HOME / ".local" / "bin")] + [str(Path(b).parent) for a in agents.AGENTS.values()
+                                                      if os.sep in (b := a.bin() or "")]
     parts = env.get("PATH", "/usr/local/bin:/usr/bin:/bin").split(":")
     env["PATH"] = ":".join(dict.fromkeys(extra + parts))
     env.setdefault("LANG", "C.UTF-8")

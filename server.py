@@ -20,7 +20,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from helmshell import access, agents, branches, claude, codex, config, deployer, events, forges, notify, oidc, projects, system, tasks, terminal, totp, usage
+from helmshell import access, agents, branches, claude, config, deployer, events, forges, notify, oidc, projects, system, tasks, terminal, totp, usage
 from helmshell.i18n import _, lang
 from helmshell.util import ApiError, log_activity, log_login, recent_activity
 
@@ -524,11 +524,11 @@ def r_repo_sessions(req, m):
 
 
 def _agent(req):
-    """Agent de la session du dépôt : ?agent=claude (défaut) ou ?agent=codex."""
+    """Agent de la session du dépôt : ?agent=claude (défaut), ?agent=codex, ?agent=antigravity…"""
     return agents.get(req.q("agent") or "claude").id
 
 
-# Agents de code (Claude Code, Codex) : installés ?, modes, agent par défaut
+# Agents de code (Claude Code, Codex, Antigravity) : installés ?, modes, agent par défaut
 @route("GET", r"/api/agents")
 def r_agents(req, m):
     return agents.public_info(recheck=req.q("recheck") == "1")
@@ -536,17 +536,14 @@ def r_agents(req, m):
 
 @route("GET", r"/api/projects/" + S + r"/agents/history")
 def r_agent_history(req, m):
-    agent = _agent(req)
-    if agent == "codex":
-        return codex.history(projects.project_dir(m["slug"]), min(int(req.q("limit") or 8), 60))
-    return [dict(c, agent="claude") for c in projects.transcripts(m["slug"], min(int(req.q("limit") or 8), 60))]
+    projects.project_dir(m["slug"])
+    return agents.get(_agent(req)).history(m["slug"], min(int(req.q("limit") or 8), 60))
 
 
 @route("GET", r"/api/projects/" + S + r"/agents/history/(?P<sid>[\w-]+)")
 def r_agent_transcript(req, m):
-    if _agent(req) == "codex":
-        return codex.transcript(projects.project_dir(m["slug"]), m["sid"])
-    return dict(projects.transcript(m["slug"], m["sid"]), agent="claude")
+    projects.project_dir(m["slug"])
+    return agents.get(_agent(req)).transcript(m["slug"], m["sid"])
 
 
 @route("GET", r"/api/claude/usage")
@@ -556,13 +553,23 @@ def r_claude_usage(req, m):
 
 @route("GET", r"/api/codex/usage")
 def r_codex_usage(req, m):
-    return usage.codex_summary()
+    return usage.agent_summary("codex")
+
+
+@route("GET", r"/api/agents/(?P<agent>[a-z]+)/usage")
+def r_agent_usage(req, m):
+    ag = agents.get(m["agent"])
+    if ag.id == "claude":
+        return usage.summary()
+    if not ag.has_usage():
+        raise ApiError(_("Agent inconnu"), 404)
+    return usage.agent_summary(ag.id)
 
 
 @route("GET", r"/api/claude/history")
 def r_history_all(req, m):
     agent = req.q("agent") or None
-    if agent not in (None, "claude", "codex"):
+    if agent is not None and agent not in agents.AGENTS:
         raise ApiError(_("Agent inconnu"))
     return projects.recent_conversations(min(int(req.q("limit") or 20), 60), agent)
 
@@ -1000,7 +1007,8 @@ SETTING_KEYS = ("projects_root", "coolify_url", "coolify_public_url", "coolify_p
                 "dokploy_url", "dokploy_public_url", "dokploy_project_id", "dokploy_environment_id",
                 "dokploy_server_id",
                 "ntfy_url", "public_url", "notify_service", "gotify_url",
-                "default_agent", "codex_bin", "codex_default_mode", "language")
+                "default_agent", "language",
+                *(k for a in agents.others() for k in (a.bin_key, a.mode_key)))
 
 
 @route("GET", r"/api/settings")
@@ -1017,10 +1025,11 @@ def r_settings(req, m):
     out["totp"] = totp.status()
     out["notify_done"] = config.get("notify_done") is not False
     out["usage_every"] = usage.every()
-    out["codex_usage_every"] = usage.every("codex_usage_every")
     out["modes"] = sorted(claude.MODES)
-    out["codex_default_mode"] = codex.default_mode()
-    out["codex_modes"] = list(codex.MODE_ORDER)
+    for a in agents.others():  # codex_usage_every, codex_default_mode, codex_modes…
+        out[a.usage_key] = usage.every(a.usage_key)
+        out[a.mode_key] = a.default_mode()
+        out[a.id + "_modes"] = [x["id"] for x in a._MODES]
     out["language"] = config.get("language") or "en"
     out["update_check"] = config.get("update_check") is not False
     out["agents"] = agents.public_info()
@@ -1054,8 +1063,9 @@ def r_settings_put(req, m):
         raise ApiError(_("Mode inconnu"))
     if "default_agent" in vals and vals["default_agent"] not in ("", *agents.AGENTS):
         raise ApiError(_("Agent inconnu"))
-    if "codex_default_mode" in vals and vals["codex_default_mode"] not in codex.MODES:
-        raise ApiError(_("Mode inconnu"))
+    for a in agents.others():
+        if a.mode_key in vals and vals[a.mode_key] not in a.mode_ids():
+            raise ApiError(_("Mode inconnu"))
     if "language" in vals and vals["language"] not in config.LANGUAGES:
         raise ApiError(_("Langue inconnue"))
     if "update_check" in d:
@@ -1094,7 +1104,7 @@ def r_settings_put(req, m):
             vals[key] = ""
     if "notify_done" in d:
         vals["notify_done"] = bool(d["notify_done"])
-    for key in ("usage_every", "codex_usage_every"):
+    for key in ("usage_every", *(a.usage_key for a in agents.others())):
         if key in d:
             try:
                 vals[key] = int(d[key])

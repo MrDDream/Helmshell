@@ -33,17 +33,27 @@ def _default_claude():
             or str(HOME / ".local" / "bin" / "claude"))
 
 
-def _default_codex():
-    env = os.environ.get("CODEX_BIN")
+def _default_bin(env_var, name, extra=()):
+    """Binaire d'un agent : variable d'environnement, PATH, puis emplacements d'installation habituels."""
+    env = os.environ.get(env_var)
     if env:
         return env
-    found = shutil.which("codex")
+    found = shutil.which(name)
     if found:
         return found
-    for cand in (HOME / ".local" / "bin" / "codex", HOME / ".npm-global" / "bin" / "codex"):
+    for cand in (HOME / ".local" / "bin" / name, *extra):
         if cand.is_file():
             return str(cand)
-    return str(HOME / ".local" / "bin" / "codex")
+    return str(HOME / ".local" / "bin" / name)
+
+
+def _default_codex():
+    return _default_bin("CODEX_BIN", "codex", (HOME / ".npm-global" / "bin" / "codex",))
+
+
+def _default_antigravity():
+    # Script d'installation officiel : ~/.local/bin/agy
+    return _default_bin("ANTIGRAVITY_BIN", "agy")
 
 
 DEFAULTS = {
@@ -67,10 +77,13 @@ DEFAULTS = {
     "default_agent": "",   # "" = Claude Code s'il est installé, sinon le premier agent disponible (voir agents.py)
     "codex_bin": "",
     "codex_default_mode": "auto",
+    "antigravity_bin": "",
+    "antigravity_default_mode": "auto",
     "language": None,      # "en" | "fr" ; None = pas encore choisie (fixée par ensure_initialized)
     "update_check": True,
     "notify_service": "",
     "codex_usage_every": 5,  # idem pour les limites de Codex (account/rateLimits/read)
+    "antigravity_usage_every": 5,  # idem pour Antigravity (agy usage)
     "usage_every": 5,      # minutes entre deux lectures de /usage en tâche de fond (0 = seulement quand l'Accueil est ouvert)
     "notify_done": True,   # prévenir quand Claude a fini de travailler  # ntfy | gotify | discord | off ("" = ntfy si une adresse est réglée)
     "ntfy_url": "",
@@ -137,6 +150,8 @@ def get(key):
         return value or _default_claude()
     if key == "codex_bin":
         return value or _default_codex()
+    if key == "antigravity_bin":
+        return value or _default_antigravity()
     if key == "coolify_token":
         return value or os.environ.get("COOLIFY_TOKEN", "")
     return value

@@ -13,6 +13,7 @@ REPO_URL="https://github.com/MrDDream/Helmshell.git"
 CLAUDE_INSTALL="curl -fsSL https://claude.ai/install.sh | bash"
 CODEX_INSTALL_NPM="npm install -g @openai/codex"
 CODEX_INSTALL_SH="curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+AGY_INSTALL="curl -fsSL https://antigravity.google/cli/install.sh | bash"
 
 # --- Options -------------------------------------------------------------------------------------
 YES=0
@@ -44,7 +45,7 @@ Usage: install.sh [options]
   --projects PATH       Projects folder (default: ~/projects, or ~/projets in French, or the one that exists).
   --port N              Port of the web interface (default: 8787).
   --networks CIDRs      Comma-separated networks allowed to connect (default: detected LAN + VPN).
-  --no-agents-install   Do not offer to install Claude Code or Codex.
+  --no-agents-install   Do not offer to install Claude Code, Codex or Antigravity.
   --dry-run             Print the actions without changing anything.
   --help                Show this help.
 EOF
@@ -215,6 +216,7 @@ python_ok() {
 
 has_claude() { command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ]; }
 has_codex() { command -v codex >/dev/null 2>&1 || [ -x "$HOME/.local/bin/codex" ]; }
+has_agy() { command -v agy >/dev/null 2>&1 || [ -x "$HOME/.local/bin/agy" ]; }
 docker_ok() {
   if [ "$DRY_RUN" = 1 ]; then command -v docker >/dev/null 2>&1; else docker compose version >/dev/null 2>&1; fi
 }
@@ -461,16 +463,24 @@ check_agents() {
       run_sh "$cmd" || warn "Codex installation failed." "L'installation de Codex a échoué."
     fi
   fi
-  if ! has_claude && ! has_codex && [ "$DRY_RUN" != 1 ]; then
+  if has_agy; then ok "Google Antigravity" "Google Antigravity"
+  else
+    warn "Google Antigravity CLI (agy) not found." "Google Antigravity CLI (agy) introuvable."
+    if [ "$NO_AGENTS" != 1 ] && ask_yn "$(L "Install Antigravity CLI ($AGY_INSTALL)?" "Installer Antigravity CLI ($AGY_INSTALL) ?")" n; then
+      run_sh "$AGY_INSTALL" || warn "Antigravity CLI installation failed." "L'installation d'Antigravity CLI a échoué."
+    fi
+  fi
+  if ! has_claude && ! has_codex && ! has_agy && [ "$DRY_RUN" != 1 ]; then
     warn "No AI agent installed: Helmshell will work (files, Git, terminals) but cannot start agent sessions." \
          "Aucun agent IA installé : Helmshell fonctionnera (fichiers, Git, terminaux) mais sans sessions d'agent."
     if [ "$YES" != 1 ] && ! ask_yn "$(L "Continue anyway?" "Continuer quand même ?")" n; then
-      die "$(L "Install Claude Code or Codex, then re-run the installer." "Installe Claude Code ou Codex, puis relance l'installateur.")"
+      die "$(L "Install Claude Code, Codex or Antigravity, then re-run the installer." "Installe Claude Code, Codex ou Antigravity, puis relance l'installateur.")"
     fi
   fi
   say "Remember to log in once, as $USER, before using an agent in Helmshell:" \
       "Pense à te connecter une fois, en tant que $USER, avant d'utiliser un agent dans Helmshell :"
-  printf '    %s\n' "Claude Code : claude   $(L "then" "puis") /login" "Codex       : codex login --device-auth"
+  printf '    %s\n' "Claude Code : claude   $(L "then" "puis") /login" "Codex       : codex login --device-auth" \
+    "Antigravity : agy login --no-browser"
 }
 
 choose_mode() {

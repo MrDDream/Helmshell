@@ -1,9 +1,9 @@
-"""Tâches confiées à un agent en arrière-plan (`claude -p` ou `codex exec`), une session tmux par tâche.
+"""Tâches confiées à un agent en arrière-plan (`claude -p`, `codex exec`, `agy -p`), une session tmux par tâche.
 
 Chaque tâche écrit dans ~/.config/helmshell/taches/<id>.* :
   .json   description (projet, consigne, agent, mode, début)
   .prompt consigne envoyée sur l'entrée standard
-  .jsonl  sortie de l'agent (Claude : --output-format stream-json ; Codex : exec --json)
+  .jsonl  sortie de l'agent (Claude et Antigravity : --output-format stream-json ; Codex : exec --json)
   .code   code de sortie, écrit à la fin
 """
 import json
@@ -48,7 +48,12 @@ KINDS = {"", "clean-report", "clean"}  # nature de la tâche (nettoyage : rappor
 
 
 # Fichiers d'un dépôt qui font exécuter quelque chose à l'agent (hooks, serveurs MCP, commandes)
-TRUST_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".codex/config.toml")
+def _trust_files():
+    from . import agents
+    return tuple(f for a in agents.AGENTS.values() for f in a.trust_files)
+
+
+TRUST_FILES = _trust_files()
 
 
 def check_trust(slug, p, trust=False):
@@ -65,9 +70,9 @@ def check_trust(slug, p, trust=False):
 
 
 def start(slug, prompt, mode, kind="", trust=False, agent=None):
-    """Lance une tâche. `agent` : "claude" ou "codex" (vide = l'agent par défaut des réglages, ou le seul installé) ;
-    mode vide = mode par défaut de l'agent."""
-    from . import agents, codex, projects
+    """Lance une tâche. `agent` : un agent du registre (vide = l'agent par défaut des réglages, ou le seul
+    installé) ; mode vide = mode par défaut de l'agent."""
+    from . import agents, projects
     p = projects.project_dir(slug)
     agent = agent or agents.default_agent()
     ag = agents.get(agent)
@@ -88,11 +93,7 @@ def start(slug, prompt, mode, kind="", trust=False, agent=None):
             "agent": agent, "mode": mode, "kind": kind or "", "started": time.time()}
     _f(task_id, "json").write_text(json.dumps(info, ensure_ascii=False))
     _f(task_id, "prompt").write_text(prompt)
-    if agent == "codex":
-        cmd = codex.cmd_exec(p, mode)
-    else:
-        cmd = [config.get("claude_bin"), "-p", "--permission-mode", mode,
-               "--output-format", "stream-json", "--verbose"]
+    cmd = ag.exec_cmd(p, mode)
     shell = (f"{shlex.join(cmd)} < {shlex.quote(str(_f(task_id, 'prompt')))} "
              f"> {shlex.quote(str(_f(task_id, 'jsonl')))} 2>&1; "
              f"echo $? > {shlex.quote(str(_f(task_id, 'code')))}")
@@ -106,7 +107,7 @@ def start(slug, prompt, mode, kind="", trust=False, agent=None):
         for ext in ("json", "prompt"):  # pas de tâche fantôme
             _f(task_id, ext).unlink(missing_ok=True)
         raise
-    log_activity(_("Tâche confiée à {agent} sur {name} : {prompt}", agent="Codex" if agent == "codex" else "Claude",
+    log_activity(_("Tâche confiée à {agent} sur {name} : {prompt}", agent=ag.short,
                    name=info["name"], prompt=prompt.splitlines()[0][:60]), "claude", slug)
     return state(task_id)
 
@@ -127,36 +128,42 @@ def _events(task_id, limit=400, agent="claude"):
 
 
 def _parse(f, agent="claude"):
-    """Résumé lisible de la sortie de l'agent (Claude : stream-json ; Codex : exec --json)."""
-    if agent == "codex":
-        from . import codex
-        with open(f, encoding="utf-8", errors="replace") as fh:
-            return codex.parse_exec(fh)
-    events, result = [], None
+    """Résumé lisible de la sortie de l'agent : (évènements, résultat ou None tant que ce n'est pas fini)."""
+    from . import agents
+    ag = agents.AGENTS.get(agent) or agents.AGENTS["claude"]
     with open(f, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                events.append({"k": "text", "t": line[:2000]})
-                continue
-            kind = e.get("type")
-            if kind == "assistant":
-                for block in (e.get("message") or {}).get("content") or []:
-                    if not isinstance(block, dict):
-                        continue
-                    if block.get("type") == "text" and block.get("text", "").strip():
-                        events.append({"k": "text", "t": block["text"][:6000]})
-                    elif block.get("type") == "tool_use":
-                        events.append({"k": "tool", "name": block.get("name", ""),
-                                       "detail": tool_detail(block.get("input") or {})})
-            elif kind == "result":
-                result = {"text": (e.get("result") or "")[:8000], "error": bool(e.get("is_error")),
-                          "cost": e.get("total_cost_usd"), "turns": e.get("num_turns"),
-                          "duration": (e.get("duration_ms") or 0) / 1000}
+        return ag.parse_exec(fh)
+
+
+def parse_claude(lines):
+    """Sortie de `claude -p --output-format stream-json`."""
+    events, result = [], None
+    for line in lines:
+        line = (line or "").strip()
+        if not line:
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            events.append({"k": "text", "t": line[:2000]})
+            continue
+        if not isinstance(e, dict):
+            events.append({"k": "text", "t": line[:2000]})
+            continue
+        kind = e.get("type")
+        if kind == "assistant":
+            for block in (e.get("message") or {}).get("content") or []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and block.get("text", "").strip():
+                    events.append({"k": "text", "t": block["text"][:6000]})
+                elif block.get("type") == "tool_use":
+                    events.append({"k": "tool", "name": block.get("name", ""),
+                                   "detail": tool_detail(block.get("input") or {})})
+        elif kind == "result":
+            result = {"text": (e.get("result") or "")[:8000], "error": bool(e.get("is_error")),
+                      "cost": e.get("total_cost_usd"), "turns": e.get("num_turns"),
+                      "duration": (e.get("duration_ms") or 0) / 1000}
     return events[-400:], result
 
 

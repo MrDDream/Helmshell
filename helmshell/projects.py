@@ -1210,24 +1210,11 @@ def suggest_commit(slug):
                 "Write a concise Git commit message in English (a title line of 72 characters max, "
                 "optionally followed by a short list). Reply with the message only, without quotes "
                 "or code block.\n\nDiff:\n") + diff[:60_000]
+    # L'agent par défaut répond en lecture seule (sans outils pour Claude, bac à sable pour Codex, mode plan
+    # pour Antigravity) : le diff vient du dépôt
     from . import agents
-    if agents.default_agent() == "codex":
-        # Codex : bac à sable en lecture seule, session non enregistrée (--ephemeral), réponse = dernier message
-        from . import codex
-        cmd = [codex.bin(), "exec", "--json", "--skip-git-repo-check", "-s", "read-only", "--ephemeral",
-               "-C", str(p), "-"]
-        code, out = run(cmd, cwd=str(p), timeout=180, input=prompt, env=child_env())
-        text = codex.last_message(out)
-        if code != 0 or not text:
-            raise ApiError(_("Codex n'a pas pu répondre : {output}", output=out[-500:]))
-        return text.strip().strip("`").strip()
-    # Le diff vient du dépôt : Claude répond sans outils, sans les réglages, hooks ni serveurs MCP du dépôt
-    code, out = run([config.get("claude_bin"), "-p", "--model", "haiku", "--restricted", "--strict-mcp-config",
-                     "--tools", ""], cwd=str(p), timeout=180,
-                    input=prompt, env=child_env())
-    if code != 0:
-        raise ApiError(_("Claude n'a pas pu répondre : {output}", output=out[-500:]))
-    return out.strip().strip("`").strip()
+    text = agents.get(agents.default_agent()).commit_message(p, prompt)
+    return text.strip().strip("`").strip()
 
 
 # --- Création ----------------------------------------------------------------
@@ -1369,16 +1356,17 @@ def create_project(data):
         except Exception as e:  # noqa: BLE001 — on veut remonter l'erreur dans les étapes
             step(_("Créer l'application dans {tool}", tool=tool), False, str(e))
 
-    # Agent à démarrer après la création : opts.agent ("claude" | "codex"), ou opts.claude (réglage d'avant)
+    # Agent à démarrer après la création : opts.agent (un agent du registre), ou opts.claude (réglage d'avant)
+    from . import agents
     start_agent = opts.get("agent") or ("claude" if opts.get("claude") else "")
-    if start_agent == "codex":
-        from . import agents
+    if start_agent in agents.AGENTS and start_agent != "claude":
+        ag = agents.AGENTS[start_agent]
         try:
-            mode = data.get("mode") if data.get("mode") in agents.get("codex").mode_ids() else None
-            name_ = claude.repo_ensure(slug, mode=mode, agent="codex")
-            step(_("Démarrer Codex"), True, _("session tmux {name}", name=name_))
+            mode = data.get("mode") if data.get("mode") in ag.mode_ids() else None
+            name_ = claude.repo_ensure(slug, mode=mode, agent=ag.id)
+            step(_("Démarrer {agent}", agent=ag.short), True, _("session tmux {name}", name=name_))
         except Exception as e:  # noqa: BLE001
-            step(_("Démarrer Codex"), False, str(e))
+            step(_("Démarrer {agent}", agent=ag.short), False, str(e))
     elif start_agent == "claude":
         try:
             claude.start(slug, data.get("mode") or config.get("default_mode"), False)
@@ -1498,8 +1486,8 @@ def transcripts(slug, limit=8):
 
 
 def recent_conversations(limit=20, agent=None):
-    """Dernières conversations de tous les projets : Claude et Codex (`agent` pour n'en garder qu'un)."""
-    from . import agents, codex
+    """Dernières conversations de tous les projets, de tous les agents (`agent` pour n'en garder qu'un)."""
+    from . import agents
     out = []
     if agent in (None, "", "claude"):
         for p in root().iterdir():
@@ -1514,8 +1502,10 @@ def recent_conversations(limit=20, agent=None):
                                 "icon": icon_version(p.name)})
             except (ApiError, OSError):
                 continue
-    if agent in (None, "", "codex") and (agents.AGENTS["codex"].available() or codex.home().is_dir()):
-        for c in codex.history_all(root(), limit):
+    for ag in agents.others():
+        if agent not in (None, "", ag.id):
+            continue
+        for c in ag.history_all(root(), limit):
             if not SLUG_RE.match(c["slug"]) or not (root() / c["slug"]).is_dir():
                 continue
             meta = config.project_meta(c["slug"])

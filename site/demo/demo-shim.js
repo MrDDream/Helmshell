@@ -60,8 +60,22 @@
     ['auto', 'Automatique', 'Automatic', 'Modifie et exécute dans le dossier du projet ; demande avant d’en sortir (réseau, autres dossiers)', 'Edits and runs commands inside the project folder; asks before going further (network, other folders)'],
     ['full-access', 'Accès complet', 'Full access', 'Ni bac à sable ni validation : Codex agit avec tous tes droits', 'No sandbox, no approvals: Codex acts with all your permissions'],
   ];
+  const MODES_AGY = [
+    ['plan', 'Plan d’abord', 'Plan first', 'Antigravity propose un plan avant de toucher au code', 'Antigravity proposes a plan before touching the code'],
+    ['accept-edits', 'Accepter les modifications', 'Accept edits', 'Fichiers modifiés librement, commandes validées (en tâche de fond : refusées)', 'Files are edited freely, commands need approval (in background tasks: denied)'],
+    ['auto', 'Automatique', 'Automatic', 'Antigravity avance seul et ne demande que pour les actions risquées', 'Antigravity works on its own and only asks for risky actions'],
+    ['full-access', 'Accès complet', 'Full access', 'Aucune validation : Antigravity agit avec tous tes droits', 'No approvals: Antigravity acts with all your permissions'],
+  ];
+  // Agents autres que Claude Code : préfixe de leur session tmux, commande, modes
+  const OTHER = {
+    codex: { short: 'Codex', prefix: 'codex-', cmd: 'codex', modes: MODES_CODEX, shell: 'shell', edit: 'apply_patch' },
+    antigravity: { short: 'Antigravity', prefix: 'agy-', cmd: 'agy', modes: MODES_AGY, shell: 'run_command', edit: 'replace_file_content' },
+  };
+  const AGENT_IDS = ['claude', ...Object.keys(OTHER)];
+  const agentOf = (a) => (OTHER[a] ? a : 'claude');
+  const shortOf = (a) => (OTHER[a] ? OTHER[a].short : 'Claude');
   const modeList = (list) => list.map(([id, lf, le, hf, he]) => ({ id, label_fr: lf, label_en: le, hint_fr: hf, hint_en: he, label: L(lf, le), hint: L(hf, he) }));
-  const modeName = (agent, id) => { const m = (agent === 'codex' ? MODES_CODEX : MODES_CLAUDE).find((x) => x[0] === id); return m ? L(m[1], m[2]) : id; };
+  const modeName = (agent, id) => { const m = (OTHER[agent] ? OTHER[agent].modes : MODES_CLAUDE).find((x) => x[0] === id); return m ? L(m[1], m[2]) : id; };
 
   function init() {
     if (S) return;
@@ -97,7 +111,8 @@
       coolify_server_uuid: '', coolify_environment: 'production', domain_suffix: 'example.com', default_mode: 'acceptEdits',
       claude_bin: `${D.home}/.local/bin/claude`, dokploy_url: '', dokploy_public_url: '', dokploy_project_id: '', dokploy_environment_id: '',
       dokploy_server_id: '', ntfy_url: 'https://ntfy.example.com/helmshell-7f3k9q2m', public_url: 'https://helmshell.example.com',
-      notify_service: 'ntfy', gotify_url: '', default_agent: '', codex_bin: '/usr/local/bin/codex', codex_default_mode: 'auto', codex_usage_every: 5, language: LANG,
+      notify_service: 'ntfy', gotify_url: '', default_agent: '', codex_bin: '/usr/local/bin/codex', codex_default_mode: 'auto', codex_usage_every: 5,
+      antigravity_bin: `${D.home}/.local/bin/agy`, antigravity_default_mode: 'auto', antigravity_usage_every: 5, language: LANG,
       deploy_provider: 'coolify', notify_done: true, usage_every: 5, update_check: true,
       access: { lan: true, vpn: true, vpn_cidrs: [], domain: true, domains: ['helmshell.example.com'], trusted_proxies: ['10.0.1.0/24'], ips: [] },
       oidc_issuer: '', oidc_client_id: '', oidc_allowed_emails: '', oidc_group: '', oidc_label: '', oidc_enabled: false, oidc_tested: false,
@@ -119,7 +134,7 @@
     const proj = { slug: p.slug, name: p.name, description: p.description, tags: p.tags.slice(), platforms: p.platforms.slice(),
       tags_manual: false, platforms_manual: false, mtime: p.mtime, size: p.size, iconDef: p.icon, icon: p.icon ? 1 : 0, remote: p.remote || '',
       appKey: p.app || '', files, heavy: (p.heavy || []).slice(), commands: (p.commandsSaved || []).map((c) => ({ ...c })),
-      git: null, repo: {}, headless: null, copies: [], history: { claude: [], codex: [] } };
+      git: null, repo: {}, headless: null, copies: [], history: { claude: [], codex: [], antigravity: [] } };
     if (p.git) {
       const g = p.git;
       proj.git = { branch: g.branch, ahead: g.ahead, behind: g.behind, upstream: g.upstream, fetched: g.fetched,
@@ -133,9 +148,9 @@
     for (const [agent, r] of Object.entries(p.repo || {})) proj.repo[agent] = { ...r };
     if (p.headless) proj.headless = { ...p.headless, running: true, exit_code: null, spawn: 'same-dir' };
     proj.copies = (p.copies || []).map((c) => ({ ...c }));
-    for (const agent of ['claude', 'codex']) {
+    for (const agent of AGENT_IDS) {
       proj.history[agent] = ((p.history || {})[agent] || []).map((h, n) => ({
-        id: agent === 'codex' ? `0199${D.hex(`cx-${p.slug}-${n}`, 4)}-${D.hex(`cx2-${p.slug}-${n}`, 4)}-7${D.hex(`cx3-${p.slug}-${n}`, 3)}-a${D.hex(`cx4-${p.slug}-${n}`, 3)}-${D.hex(`cx5-${p.slug}-${n}`, 12)}` : D.uuid(`conv-${p.slug}-${n}`),
+        id: agent === 'antigravity' ? `${D.hex(`ag-${p.slug}-${n}`, 8)}-${D.hex(`ag2-${p.slug}-${n}`, 4)}-4${D.hex(`ag3-${p.slug}-${n}`, 3)}-8${D.hex(`ag4-${p.slug}-${n}`, 3)}-${D.hex(`ag5-${p.slug}-${n}`, 12)}` : agent === 'codex' ? `0199${D.hex(`cx-${p.slug}-${n}`, 4)}-${D.hex(`cx2-${p.slug}-${n}`, 4)}-7${D.hex(`cx3-${p.slug}-${n}`, 3)}-a${D.hex(`cx4-${p.slug}-${n}`, 3)}-${D.hex(`cx5-${p.slug}-${n}`, 12)}` : D.uuid(`conv-${p.slug}-${n}`),
         title: h.title, mtime: D.min(h.m), prompts: h.prompts, size: 18000 + h.prompts * 9100 + n * 1300 }));
     }
     return proj;
@@ -352,11 +367,12 @@
     return { default_agent: S.settings.default_agent || 'claude', setting: S.settings.default_agent || '',
       agents: [
         { id: 'claude', label: 'Claude Code', available: true, bin: S.settings.claude_bin, modes: modeList(MODES_CLAUDE), default_mode: S.settings.default_mode },
-        { id: 'codex', label: 'Codex', available: true, bin: S.settings.codex_bin, modes: modeList(MODES_CODEX), default_mode: S.settings.codex_default_mode },
+        { id: 'codex', label: 'Codex', short: 'Codex', available: true, bin: S.settings.codex_bin, modes: modeList(MODES_CODEX), default_mode: S.settings.codex_default_mode, logo_invert: true, remote_control: false, report_mode: 'read-only', usage: true },
+        { id: 'antigravity', label: 'Antigravity', short: 'Antigravity', available: true, bin: S.settings.antigravity_bin, modes: modeList(MODES_AGY), default_mode: S.settings.antigravity_default_mode, logo_invert: false, remote_control: false, report_mode: 'plan', usage: true },
       ] };
   }
-  const repoName = (slug, agent, branch) => `${agent === 'codex' ? 'codex-' : ''}${slug}${branch ? `@${branch.replace(/[^A-Za-z0-9_-]/g, '_')}` : ''}`;
-  const repoKey = (slug, agent, branch) => `${agent === 'codex' ? 'codex:' : ''}${slug}${branch ? `@${branch}` : ''}`;
+  const repoName = (slug, agent, branch) => `${OTHER[agent] ? OTHER[agent].prefix : ''}${slug}${branch ? `@${branch.replace(/[^A-Za-z0-9_-]/g, '_')}` : ''}`;
+  const repoKey = (slug, agent, branch) => `${OTHER[agent] ? `${agent}:` : ''}${slug}${branch ? `@${branch}` : ''}`;
   function repoSession(p, agent, branch) {
     if (!branch) return p.repo[agent] || null;
     const c = p.copies.find((x) => x.branch === branch);
@@ -371,11 +387,11 @@
     if (value) c.repo[agent] = value; else delete c.repo[agent];
   }
   function repoState(p, branch, agent) {
-    agent = agent === 'codex' ? 'codex' : 'claude';
+    agent = agentOf(agent);
     const name = repoName(p.slug, agent, branch);
     const r = repoSession(p, agent, branch);
     if (!r) return { exists: false, name, claude: false, alive: false, url: '', rc: false, branch: branch || null, agent };
-    if (agent === 'codex') return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? 'codex' : 'zsh', created: r.created, url: '', rc: false, status: '', since: 0, context: null };
+    if (OTHER[agent]) return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? OTHER[agent].cmd : 'zsh', created: r.created, url: '', rc: false, status: r.alive ? (r.status || '') : '', since: 0, context: r.alive ? (r.context || null) : null };
     const url = r.rc ? (r.url || `https://claude.ai/code/session_01${D.hex(`rc-${p.slug}`, 22)}`) : '';
     return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? 'claude' : 'zsh', created: r.created,
       url, rc: r.alive && r.rc, status: r.alive ? r.status : '', since: r.alive ? r.since : 0, context: r.alive ? r.context : null };
@@ -384,7 +400,7 @@
     const items = [];
     const ps = [...S.projects.values()].sort((a, b) => a.slug.toLowerCase().localeCompare(b.slug.toLowerCase()));
     for (const p of ps) {
-      for (const agent of onlyAgent ? [onlyAgent] : ['claude', 'codex']) {
+      for (const agent of onlyAgent ? [onlyAgent] : AGENT_IDS) {
         for (const branch of [null, ...p.copies.filter((c) => c.repo && c.repo[agent]).map((c) => c.branch)]) {
           const st = repoState(p, branch, agent);
           if (!st.exists) continue;
@@ -406,7 +422,7 @@
     for (const p of S.projects.values()) {
       if (p.headless) items.push({ name: `claude-${p.slug}`, created: p.headless.started, attached: 0, path: projPath(p), command: 'claude', slug: p.slug, kind: 'remote', agent: 'claude', claude: true });
       for (const r of listRepoSessions(false).filter((x) => x.slug === p.slug)) {
-        items.push({ name: r.tmux, created: r.started, attached: S.live.has(r.tmux) ? 1 : 0, path: r.path, command: r.alive ? (r.agent === 'codex' ? 'codex' : 'claude') : 'zsh',
+        items.push({ name: r.tmux, created: r.started, attached: S.live.has(r.tmux) ? 1 : 0, path: r.path, command: r.alive ? (OTHER[r.agent] ? OTHER[r.agent].cmd : 'claude') : 'zsh',
           slug: p.slug, kind: 'repo', agent: r.agent, claude: r.alive });
       }
     }
@@ -429,21 +445,22 @@
     const id = `${now()}-${Math.random().toString(16).slice(2, 8)}`;
     const files = [...p.files.keys()].filter((x) => !p.files.get(x).binary);
     const pick = (i) => files[(i * 7 + prompt.length) % files.length] || 'README.md';
-    const tool = agent === 'codex' ? ['shell', 'apply_patch'] : ['Read', 'Edit'];
+    const o = OTHER[agent];
+    const tool = o ? [o.shell, o.edit] : ['Read', 'Edit'];
     const script = [
       { k: 'text', t: L('Je commence par lire le code concerné.', 'Let me start by reading the relevant code.') },
-      { k: 'tool', name: tool[0], detail: agent === 'codex' ? `rg -n "${prompt.split(/\s+/)[1] || 'TODO'}"` : pick(1) },
-      { k: 'tool', name: agent === 'codex' ? 'shell' : 'Grep', detail: agent === 'codex' ? `sed -n 1,80p ${pick(2)}` : (prompt.split(/\s+/).slice(-1)[0] || 'TODO').replace(/[^\w-]/g, '') || 'TODO' },
+      { k: 'tool', name: tool[0], detail: o ? `rg -n "${prompt.split(/\s+/)[1] || 'TODO'}"` : pick(1) },
+      { k: 'tool', name: o ? o.shell : 'Grep', detail: o ? `sed -n 1,80p ${pick(2)}` : (prompt.split(/\s+/).slice(-1)[0] || 'TODO').replace(/[^\w-]/g, '') || 'TODO' },
       { k: 'tool', name: tool[1], detail: pick(3) },
       { k: 'text', t: L('Modification faite, je vérifie avec les tests.', 'Change done, checking with the tests.') },
-      { k: 'tool', name: agent === 'codex' ? 'shell' : 'Bash', detail: p.files.has('package.json') ? 'npm test' : p.files.has('go.mod') ? 'go test ./...' : p.files.has('pyproject.toml') ? 'uv run pytest -q' : 'make test' },
+      { k: 'tool', name: o ? o.shell : 'Bash', detail: p.files.has('package.json') ? 'npm test' : p.files.has('go.mod') ? 'go test ./...' : p.files.has('pyproject.toml') ? 'uv run pytest -q' : 'make test' },
     ];
     const tk = { id, slug: p.slug, agent, mode, kind: kind || '', started: now(), status: 'running', prompt, events: [], later: script, user: true,
       result: { error: false, turns: 6, duration: 0, text: L(
-        `**(Démo)** Dans la vraie console, ${agent === 'codex' ? 'Codex' : 'Claude'} aurait travaillé ici sur « ${prompt.slice(0, 80)} » et décrirait ce qu’il a changé. Les modifications attendraient ta relecture dans l’onglet Git.`,
-        `**(Demo)** In the real console, ${agent === 'codex' ? 'Codex' : 'Claude'} would have worked here on "${prompt.slice(0, 80)}" and would describe what it changed. The changes would wait for your review in the Git tab.`) } };
+        `**(Démo)** Dans la vraie console, ${shortOf(agent)} aurait travaillé ici sur « ${prompt.slice(0, 80)} » et décrirait ce qu’il a changé. Les modifications attendraient ta relecture dans l’onglet Git.`,
+        `**(Demo)** In the real console, ${shortOf(agent)} would have worked here on "${prompt.slice(0, 80)}" and would describe what it changed. The changes would wait for your review in the Git tab.`) } };
     S.tasks.unshift(tk);
-    log(L(`Tâche confiée à ${agent === 'codex' ? 'Codex' : 'Claude'} sur ${p.name} : ${prompt.split('\n')[0].slice(0, 60)}`, `Task given to ${agent === 'codex' ? 'Codex' : 'Claude'} on ${p.name}: ${prompt.split('\n')[0].slice(0, 60)}`), 'claude', p.slug);
+    log(L(`Tâche confiée à ${shortOf(agent)} sur ${p.name} : ${prompt.split('\n')[0].slice(0, 60)}`, `Task given to ${shortOf(agent)} on ${p.name}: ${prompt.split('\n')[0].slice(0, 60)}`), 'claude', p.slug);
     return taskState(tk, false);
   }
 
@@ -548,19 +565,26 @@
     ], updated: t - 160, sessions, refreshing: false, every: S.settings.usage_every };
   }
 
-  // Codex : forfait et contexte des sessions Codex ouvertes, comme /api/codex/usage
-  function codexUsage() {
+  // Codex, Antigravity : forfait et contexte de leurs sessions ouvertes, comme /api/agents/<agent>/usage
+  function agentUsage(agent) {
     const t = now();
     const sessions = [];
-    for (const r of listRepoSessions(false, 'codex')) {
+    const [used, tokens, size] = agent === 'codex' ? [18, 46500, 258400] : [9, 92000, 1000000];
+    for (const r of listRepoSessions(false, agent)) {
       if (!r.alive) continue;
       const p = S.projects.get(r.slug);
-      sessions.push({ project: p.name, slug: r.slug, branch: r.branch || null, used: 18, tokens: 46500, size: 258400 });
+      sessions.push({ project: p.name, slug: r.slug, branch: r.branch || null, used, tokens, size });
     }
-    return { limits: [
+    const limits = agent === 'codex' ? [
       { id: 'codex_primary', label: L('Session (5 h)', 'Session (5 h)'), used: 27, resets_at: t + 3 * 3600 + 20 * 60, window: 5 * 3600 },
       { id: 'codex_secondary', label: L('Semaine', 'Week'), used: 31, resets_at: t + 4 * 86400, window: 7 * 86400 },
-    ], plan: 'plus', updated: t - 300, sessions, refreshing: false };
+    ] : [
+      { id: 'agy_gemini_5h', label: L('Session (5 h) · Gemini', 'Session (5 h) · Gemini'), used: 22, resets_at: t + 2 * 3600 + 10 * 60, window: 5 * 3600 },
+      { id: 'agy_gemini_weekly', label: L('Semaine · Gemini', 'Week · Gemini'), used: 38, resets_at: t + 3 * 86400, window: 7 * 86400 },
+      { id: 'agy_claude_weekly', label: L('Semaine · Claude', 'Week · Claude'), used: 12, resets_at: t + 3 * 86400, window: 7 * 86400 },
+    ];
+    return { limits, plan: agent === 'codex' ? 'plus' : 'pro', updated: t - 300, sessions, refreshing: false,
+      every: S.settings[`${agent}_usage_every`] };
   }
 
   /* ------------------------------------------------------------- transcripts */
@@ -569,14 +593,14 @@
     const at = (m) => new Date((t0 + m * 60) * 1000).toISOString();
     const files = [...p.files.keys()].filter((x) => !p.files.get(x).binary && !/lock|\.sum$/.test(x));
     const f1 = files[2 % files.length], f2 = files[5 % files.length], f3 = files[7 % files.length];
-    const who = agent === 'codex' ? 'Codex' : 'Claude';
-    const tool = agent === 'codex' ? ['shell', 'apply_patch', 'shell'] : ['Read', 'Edit', 'Bash'];
+    const o = OTHER[agent];
+    const tool = o ? [o.shell, o.edit, o.shell] : ['Read', 'Edit', 'Bash'];
     const test = p.files.has('package.json') ? 'npm test' : p.files.has('go.mod') ? 'go test ./...' : p.files.has('pyproject.toml') ? 'uv run pytest -q' : 'make';
     const msgs = [
       { role: 'user', text: h.title, when: at(0) },
       { role: 'assistant', text: L(`Je regarde d’abord comment c’est organisé dans \`${f1}\`.`, `Let me first look at how this is organised in \`${f1}\`.`), when: at(1) },
-      { role: 'tool', text: tool[0], detail: agent === 'codex' ? `sed -n 1,120p ${f1}` : f1, when: at(1) },
-      { role: 'tool', text: tool[0], detail: agent === 'codex' ? `rg -n "func |def |export" ${f2}` : f2, when: at(2) },
+      { role: 'tool', text: tool[0], detail: o ? `sed -n 1,120p ${f1}` : f1, when: at(1) },
+      { role: 'tool', text: tool[0], detail: o ? `rg -n "func |def |export" ${f2}` : f2, when: at(2) },
       { role: 'assistant', text: L(`Voici ce que je propose :\n\n1. Adapter \`${f2}\`\n2. Ajouter un test\n3. Lancer \`${test}\``, `Here is the plan:\n\n1. Update \`${f2}\`\n2. Add a test\n3. Run \`${test}\``), when: at(3) },
       { role: 'user', text: L('Vas-y', 'Go ahead'), when: at(5) },
       { role: 'tool', text: tool[1], detail: f2, when: at(6) },
@@ -911,10 +935,12 @@
 
   /* --- branches in parallel (working copies) --- */
   function copyView(p, c) {
-    const st = repoState(p, c.branch, 'claude'), cx = repoState(p, c.branch, 'codex');
+    const st = repoState(p, c.branch, 'claude');
+    const agents = {};
+    for (const a of Object.keys(OTHER)) { const x = repoState(p, c.branch, a); agents[a] = { session: x.exists, alive: x.alive, tmux: x.name, status: x.status || '' }; }
     return { branch: c.branch, path: `${D.root}/.branches/${p.slug}/${c.branch.replace(/[^A-Za-z0-9_-]/g, '_')}`, changes: c.changes || 0, ahead: c.ahead || 0, behind: c.behind || 0,
       base: p.git ? p.git.branch : '', when: c.when || now(), subject: c.subject || '', session: st.exists, claude: st.claude, status: st.status || '', tmux: st.name,
-      codex_session: cx.exists, codex: cx.alive, codex_tmux: cx.name };
+      agents };
   }
   route('GET', `${PP}/branches`, (q, b, m) => { const p = proj(m.slug); return p.copies.map((c) => copyView(p, c)); });
   route('POST', `${PP}/branches`, (q, b, m) => {
@@ -954,23 +980,24 @@
   route('GET', '/api/sessions', () => listSessions());
   route('GET', '/api/repo-sessions', (q) => listRepoSessions(q.get('preview') === '1', q.get('agent') || null));
   route('GET', `${PP}/agents/history`, (q, b, m) => {
-    const p = proj(m.slug), agent = q.get('agent') === 'codex' ? 'codex' : 'claude';
+    const p = proj(m.slug), agent = agentOf(q.get('agent'));
     const limit = Math.min(Number(q.get('limit') || 8), 60);
     return p.history[agent].slice(0, limit).map((h) => ({ ...h, agent }));
   });
   route('GET', `${PP}/agents/history/(?<sid>[\\w-]+)`, (q, b, m) => {
-    const p = proj(m.slug), agent = q.get('agent') === 'codex' ? 'codex' : 'claude';
+    const p = proj(m.slug), agent = agentOf(q.get('agent'));
     const h = p.history[agent].find((x) => x.id === m.sid) || err(L('Session introuvable', 'Session not found'), 404);
     return transcriptOf(p, h, agent);
   });
   route('GET', '/api/claude/usage', () => usage());
-  route('GET', '/api/codex/usage', () => codexUsage());
+  route('GET', '/api/codex/usage', () => agentUsage('codex'));
+  route('GET', '/api/agents/(?<agent>[a-z]+)/usage', (q, b, m) => (m.agent === 'claude' ? usage() : OTHER[m.agent] ? agentUsage(m.agent) : err(L('Agent inconnu', 'Unknown agent'))));
   route('GET', '/api/claude/history', (q) => {
     const limit = Math.min(Number(q.get('limit') || 20), 60);
     const out = [];
     const only = q.get('agent');
     for (const p of S.projects.values()) {
-      for (const agent of ['claude', 'codex']) {
+      for (const agent of AGENT_IDS) {
         if (only && only !== agent) continue;
         for (const h of p.history[agent]) if (h.prompts) out.push({ ...h, agent, slug: p.slug, project: p.name, icon: p.icon });
       }
@@ -985,13 +1012,13 @@
     delete tr.agent;
     return tr;
   });
-  const agentQ = (q) => (q.get('agent') === 'codex' ? 'codex' : 'claude');
+  const agentQ = (q) => agentOf(q.get('agent'));
   route('GET', `${PP}/claude/repo`, (q, b, m) => repoState(proj(m.slug), q.get('branch') || null, agentQ(q)));
   route('POST', `${PP}/claude/repo/open`, (q, b, m) => {
     const p = proj(m.slug), agent = agentQ(q), branch = q.get('branch') || null;
     const cur = repoSession(p, agent, branch);
-    if (cur && cur.alive) err(branch ? L(`${agent === 'codex' ? 'Codex' : 'Claude'} est déjà ouvert sur la branche ${branch}`, `${agent === 'codex' ? 'Codex' : 'Claude'} is already open on branch ${branch}`)
-      : L(`${agent === 'codex' ? 'Codex' : 'Claude'} est déjà ouvert dans ce projet`, `${agent === 'codex' ? 'Codex' : 'Claude'} is already open in this project`));
+    if (cur && cur.alive) err(branch ? L(`${shortOf(agent)} est déjà ouvert sur la branche ${branch}`, `${shortOf(agent)} is already open on branch ${branch}`)
+      : L(`${shortOf(agent)} est déjà ouvert dans ce projet`, `${shortOf(agent)} is already open in this project`));
     setRepoSession(p, agent, branch, { alive: true, status: 'idle', rc: agent === 'claude' && !!b.rc, created: cur ? cur.created : now(), since: now(), fresh: true,
       context: agent === 'claude' ? { used: 3.1, size: 200000, tokens: 6200 } : null, mode: b.mode || '' });
     log(L(`Session tmux « ${repoName(p.slug, agent, branch)} » ouverte (${p.name})`, `tmux session "${repoName(p.slug, agent, branch)}" opened (${p.name})`), 'claude', p.slug);
@@ -1001,7 +1028,7 @@
     const p = proj(m.slug), agent = agentQ(q);
     const h = p.history[agent].find((x) => x.id === b.id) || err(L('Conversation introuvable pour ce projet', 'Conversation not found for this project'));
     const cur = repoSession(p, agent, null);
-    if (cur && cur.alive) err(agent === 'codex' ? L('Codex tourne déjà dans ce projet : ferme-le avant de reprendre une conversation', 'Codex is already running in this project: close it before resuming a conversation')
+    if (cur && cur.alive) err(OTHER[agent] ? L(`${shortOf(agent)} tourne déjà dans ce projet : ferme-le avant de reprendre une conversation`, `${shortOf(agent)} is already running in this project: close it before resuming a conversation`)
       : L('Claude tourne déjà dans ce projet : ferme-le (/exit) avant de reprendre une conversation', 'Claude is already running in this project: close it (/exit) before resuming a conversation'), 409);
     setRepoSession(p, agent, null, { alive: true, status: 'idle', rc: false, created: cur ? cur.created : now(), since: now(), resumed: h.title,
       context: agent === 'claude' ? { used: 24, size: 200000, tokens: 48000 } : null });
@@ -1085,8 +1112,8 @@
   route('POST', `${PP}/tasks`, (q, b, m) => {
     const p = proj(m.slug);
     const prompt = String(b.prompt || '').trim() || err(L('Écris la consigne de la tâche', 'Write the task instructions'));
-    const agent = b.agent === 'codex' ? 'codex' : 'claude';
-    return newTask(p, prompt, b.mode || (agent === 'codex' ? S.settings.codex_default_mode : S.settings.default_mode), b.kind || '', agent);
+    const agent = agentOf(b.agent);
+    return newTask(p, prompt, b.mode || (OTHER[agent] ? S.settings[`${agent}_default_mode`] : S.settings.default_mode), b.kind || '', agent);
   });
   route('GET', '/api/tasks/(?<id>[\\w-]+)', (q, b, m) => taskState(S.tasks.find((x) => x.id === m.id) || err(L('Tâche inconnue', 'Unknown task'), 404), true));
   route('POST', '/api/tasks/(?<id>[\\w-]+)/retry', (q, b, m) => {
@@ -1280,7 +1307,7 @@
     rule: L('Réseau local', 'Local network'), via_proxy: false, source: 'settings' }));
   const SETTING_KEYS = ['projects_root', 'coolify_url', 'coolify_public_url', 'coolify_project_uuid', 'coolify_server_uuid', 'coolify_environment', 'domain_suffix', 'default_mode', 'claude_bin',
     'dokploy_url', 'dokploy_public_url', 'dokploy_project_id', 'dokploy_environment_id', 'dokploy_server_id', 'ntfy_url', 'public_url', 'notify_service', 'gotify_url',
-    'default_agent', 'codex_bin', 'codex_default_mode', 'language'];
+    'default_agent', 'codex_bin', 'codex_default_mode', 'antigravity_bin', 'antigravity_default_mode', 'language'];
   function oidcStatus() {
     const s = S.settings, configured = !!(s.oidc_issuer && s.oidc_client_id);
     return { configured, enabled: !!s.oidc_enabled, tested: !!s.oidc_tested, only: !!s.oidc_enabled, env_disabled: false, label: s.oidc_label || 'OIDC' };
@@ -1292,6 +1319,7 @@
     Object.assign(out, { coolify_token_set: true, dokploy_token_set: false, deploy_provider: s.deploy_provider, ntfy_token_set: false, gotify_token_set: !!s.gotify_token,
       discord_webhook_set: !!s.discord_webhook, notify_service: s.notify_service || 'off', password_from_env: false, totp: { ...S.totp }, notify_done: s.notify_done !== false,
       usage_every: s.usage_every, modes: ['acceptEdits', 'auto', 'default', 'dontAsk', 'plan'], codex_default_mode: s.codex_default_mode, codex_modes: ['read-only', 'auto', 'full-access'],
+      codex_usage_every: s.codex_usage_every, antigravity_usage_every: s.antigravity_usage_every, antigravity_modes: MODES_AGY.map((x) => x[0]),
       language: LANG, update_check: s.update_check !== false, agents: agentsInfo(), access: clone(s.access) });
     for (const k of ['oidc_issuer', 'oidc_client_id', 'oidc_allowed_emails', 'oidc_group', 'oidc_label']) out[k] = s[k] || '';
     out.oidc_client_secret_set = !!s.oidc_client_secret;
@@ -1369,9 +1397,9 @@
       steps.push({ label: L('Application Coolify créée', 'Coolify application created'), ok: true, detail: a.fqdn || a.name });
     }
     S.projects.set(slug, p);
-    if (o.agent === 'claude' || o.agent === 'codex') {
+    if (AGENT_IDS.includes(o.agent)) {
       p.repo[o.agent] = { alive: true, status: 'idle', rc: false, created: now(), since: now(), fresh: true, context: o.agent === 'claude' ? { used: 2.4, size: 200000, tokens: 4800 } : null };
-      steps.push({ label: o.agent === 'codex' ? L('Codex ouvert dans le terminal du projet', 'Codex opened in the project terminal') : L('Claude ouvert dans le terminal du projet', 'Claude opened in the project terminal'), ok: true, detail: `tmux · ${repoName(slug, o.agent)}` });
+      steps.push({ label: OTHER[o.agent] ? L(`${shortOf(o.agent)} ouvert dans le terminal du projet`, `${shortOf(o.agent)} opened in the project terminal`) : L('Claude ouvert dans le terminal du projet', 'Claude opened in the project terminal'), ok: true, detail: `tmux · ${repoName(slug, o.agent)}` });
     }
     log(L(`Projet ${name} créé`, `Project ${name} created`), 'create', slug);
     return { slug, steps };
@@ -1504,8 +1532,8 @@
       if (t.busy) t.flush();
       const wasBusy = !!t.anim;
       clearInterval(t.anim); t.anim = null;
-      const codex = t.agent === 'codex';
-      t.play([[`${codex ? '' : wasBusy ? '\x1b[3A' : '\x1b[1A'}\r\x1b[J${s}\r\n`, 'raw', 0], ...(codex ? codexInputBox(t) : claudeInputBox(t, false))]);
+      const other = !!OTHER[t.agent];
+      t.play([[`${other ? '' : wasBusy ? '\x1b[3A' : '\x1b[1A'}\r\x1b[J${s}\r\n`, 'raw', 0], ...(other ? otherInputBox(t) : claudeInputBox(t, false))]);
     }
   }
 
@@ -1518,7 +1546,7 @@
       name = base; let n = 2;
       while (S.shells.some((x) => x.name === name)) name = `${base}-${n++}`;
     } else if (target === 'project') name = `helmshell-${slug}`;
-    else if (target === 'repo') { kind = 'repo'; agent = b.agent === 'codex' ? 'codex' : 'claude'; const p = proj(slug); name = repoName(slug, agent, branch);
+    else if (target === 'repo') { kind = 'repo'; agent = agentOf(b.agent); const p = proj(slug); name = repoName(slug, agent, branch);
       if (!repoSession(p, agent, branch)) setRepoSession(p, agent, branch, { alive: true, status: 'idle', rc: false, created: now(), since: now(), fresh: true, context: agent === 'claude' ? { used: 2.4, size: 200000, tokens: 4800 } : null }); }
     else if (target === 'claude') { kind = 'remote'; name = `claude-${slug}`; if (!proj(slug).headless) err(L('Aucune session en arrière-plan', 'No background session'), 404); }
     else if (target === 'session') {
@@ -1534,7 +1562,7 @@
     S.terms.set(id, t);
     bump();
     const p = slug && S.projects.get(slug);
-    const title = kind === 'repo' ? `${agent === 'codex' ? 'Codex' : 'Claude'} · ${p ? p.name : slug}` : kind === 'remote' ? `Claude · ${p ? p.name : slug}` : (p ? p.name : D.hostname);
+    const title = kind === 'repo' ? `${shortOf(agent)} · ${p ? p.name : slug}` : kind === 'remote' ? `Claude · ${p ? p.name : slug}` : (p ? p.name : D.hostname);
     return { id, title, name };
   }
 
@@ -1592,6 +1620,7 @@
       if (this.kind === 'shell') return this.shellIntro();
       if (this.kind === 'remote') return [[headlessOutput(S.projects.get(this.slug)), 'raw', 0]];
       if (this.agent === 'codex') return codexScript(this);
+      if (this.agent === 'antigravity') return agyScript(this);
       return claudeScript(this);
     }
     prompt() {
@@ -1631,14 +1660,14 @@
       if (this.busy) this.flush();
       const wasBusy = !!this.anim;
       clearInterval(this.anim); this.anim = null;
-      const codex = this.agent === 'codex';
+      const codex = !!OTHER[this.agent], who = shortOf(this.agent);
       const reply = codex
-        ? L('(Démo) Ici, Codex lirait le projet et proposerait des modifications. Dans la démo, rien n’est exécuté.', '(Demo) Here Codex would read the project and propose changes. In the demo, nothing is executed.')
+        ? L(`(Démo) Ici, ${who} lirait le projet et proposerait des modifications. Dans la démo, rien n’est exécuté.`, `(Demo) Here ${who} would read the project and propose changes. In the demo, nothing is executed.`)
         : L('(Démo) Dans la vraie console, Claude travaillerait ici sur ta demande, dans ce projet. Rien n’est exécuté dans la démo.', '(Demo) In the real console, Claude would work on your request here, in this project. Nothing is executed in the demo.');
       const ops = [[`${codex ? '' : wasBusy ? '\x1b[3A' : '\x1b[1A'}\r\x1b[J`, 'raw', typed ? 0 : 200]];
       ops.push([`${codex ? `${C.cyan}▌${C.reset} ${C.bold}${text}${C.reset}` : `${C.gray}>${C.reset} ${text}`}\r\n\r\n`, 'raw', 400]);
       ops.push([codex ? `${C.bold}•${C.reset} ` : `${C.orange}⏺${C.reset} `, 'raw', 200], [wrap(reply, this.W - 4).join('\r\n  '), 'type', 300], ['\r\n\r\n', 'raw', 0]);
-      ops.push(...(codex ? codexInputBox(this) : claudeInputBox(this, false)));
+      ops.push(...(codex ? otherInputBox(this) : claudeInputBox(this, false)));
       this.play(ops);
     }
     shellInput(data) {
@@ -1725,7 +1754,7 @@
           return nl([L(`démo : « git ${args[0]} » n’est pas simulé`, `demo: "git ${args[0]}" is not simulated`)]);
         }
         case 'sudo': return nl([L('démo : pas de sudo ici 🙂', 'demo: no sudo here 🙂')]);
-        case 'vim': case 'nano': case 'htop': case 'top': case 'claude': case 'codex': case 'ssh': case 'npm': case 'go': case 'make': case 'python3': case 'uv':
+        case 'vim': case 'nano': case 'htop': case 'top': case 'claude': case 'codex': case 'agy': case 'ssh': case 'npm': case 'go': case 'make': case 'python3': case 'uv':
           return nl([`${C.yellow}${L(`démo : « ${c} » n’est pas exécuté (rien ne tourne vraiment ici)`, `demo: "${c}" is not executed (nothing really runs here)`)}${C.reset}`]);
         default: return nl([`zsh: command not found: ${c}  ${C.dim}(${L('démo : tape help', 'demo: type help')})${C.reset}`]);
       }
@@ -1787,6 +1816,13 @@
     const ph = L('Demande quelque chose à Codex', 'Ask Codex to do anything');
     return [[() => `${C.cyan}▌${C.reset} ${C.gray}${[...ph].slice(0, t.cols - 3).join('')}${C.reset}\r\n\r\n  ${C.gray}${keys()}${C.reset}\x1b[2A\r\x1b[2C\x1b[K`, 'raw', 0]];
   }
+  function agyInputBox(t) {
+    const keys = () => (narrow(t) ? '⏎ send   ⌃C quit' : '⏎ send   / commands   ⇧Tab mode   ⌃C quit');
+    const ph = L('Que veux-tu construire ?', 'What do you want to build?');
+    const line = `${C.gray}${'─'.repeat(Math.max(10, t.W))}${C.reset}`;
+    return [[() => `${line}\r\n${C.cyan}›${C.reset} ${C.gray}${[...ph].slice(0, t.cols - 3).join('')}${C.reset}\r\n${line}\r\n  ${C.gray}${keys()}${C.reset}\x1b[2A\r\x1b[2C\x1b[K`, 'raw', 0]];
+  }
+  const otherInputBox = (t) => (t.agent === 'antigravity' ? agyInputBox(t) : codexInputBox(t));
   function welcome(t, p) {
     const cwd = (t.branch ? `${D.root}/.branches/${p.slug}/${t.branch}` : projPath(p)).replace(D.home, '~');
     const rows = narrow(t)
@@ -1853,6 +1889,22 @@
     }
     return ops.concat(codexInputBox(t));
   }
+  function agyScript(t) {
+    const p = S.projects.get(t.slug);
+    const r = repoSession(p, 'antigravity', t.branch) || {};
+    const head = `${C.bold}Antigravity CLI${C.reset} ${C.gray}· Gemini · ${projPath(p).replace(D.home, '~')}${C.reset}\r\n\r\n`;
+    const ops = [[head, 'raw', 250]];
+    const ask = (text) => [[`${C.cyan}›${C.reset} ${C.bold}${text}${C.reset}\r\n\r\n`, 'raw', 400]];
+    const step = (text, sub) => [[`${C.green}✓${C.reset} ${text}\r\n${sub ? `  ${C.gray}${sub.split('\n').join('\r\n  ')}${C.reset}\r\n` : ''}`, 'raw', 350]];
+    if (r.resumed) ops.push(...ask(r.resumed), [L('Je reprends où on en était. Que veux-tu faire ensuite ?', 'Picking up where we left off. What would you like to do next?') + '\r\n\r\n', 'raw', 200]);
+    else if (p.slug === 'ledger-api' && !r.fresh && !t.branch) {
+      ops.push(...ask(L('Ajoute une limite de débit sur /invoices (60 requêtes par minute et par clé)', 'Add rate limiting on /invoices (60 requests per minute per key)')),
+        ...step('Read app/main.py'), ...step('Edit app/ratelimit.py', '+41 -0'), ...step('Edit app/main.py', '+4 -1'),
+        ...step('Run uv run pytest -q', '16 passed in 2.08s'),
+        [wrap(L('La limite est en place : au-delà de 60 requêtes par minute, /invoices répond 429 avec un en-tête Retry-After. Deux tests couvrent le cas.', 'Rate limiting is in: past 60 requests per minute, /invoices answers 429 with a Retry-After header. Two tests cover it.'), t.W - 2).join('\r\n'), 'type', 200], ['\r\n\r\n', 'raw', 0]);
+    }
+    return ops.concat(agyInputBox(t));
+  }
   function headlessOutput(p) {
     const h = p.headless;
     if (!h) return '';
@@ -1873,7 +1925,10 @@
     const r = repoSession(p, agent, branch) || {};
     const strip = (s) => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
     let out;
-    if (agent === 'codex') {
+    if (agent === 'antigravity') {
+      out = p.slug === 'ledger-api' && !r.fresh && !branch ? ['✓ Run uv run pytest -q', '  16 passed in 2.08s', L('La limite est en place : au-delà de 60 requêtes par minute, /invoices répond 429.', 'Rate limiting is in: past 60 requests per minute, /invoices answers 429.'), '', `› ${L('Que veux-tu construire ?', 'What do you want to build?')}`]
+        : ['Antigravity CLI · Gemini', `  ${projPath(p).replace(D.home, '~')}`, '', `› ${L('Que veux-tu construire ?', 'What do you want to build?')}`];
+    } else if (agent === 'codex') {
       out = p.slug === 'tidy' && !r.fresh ? ['• Ran go test ./...', '  └ ok   example.com/alex/tidy/internal/rules  0.004s', '─ Worked for 2m 11s ─',
         L('• `tidy --watch ~/Downloads` surveille maintenant le dossier (fsnotify).', '• `tidy --watch ~/Downloads` now watches the folder (fsnotify).'), '', `▌ ${L('Demande quelque chose à Codex', 'Ask Codex to do anything')}`]
         : ['>_ OpenAI Codex', `  directory: ${projPath(p).replace(D.home, '~')}`, '', `▌ ${L('Demande quelque chose à Codex', 'Ask Codex to do anything')}`];
