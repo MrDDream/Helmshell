@@ -391,7 +391,7 @@ Connecte chacun une fois, dans un terminal : `claude` puis `/login`, `codex logi
 | Contexte utilisé par chaque session | ✅ | ✅ | ✅ |
 | Conversations passées : lire, reprendre | ✅ | ✅ | ✅ |
 | Modes de permission | 5 modes, de « demander » à « automatique » | Lecture seule, Automatique, Accès complet | Plan d'abord, Accepter les modifications, Automatique, Accès complet |
-| Remote Control (lien claude.ai et QR code) | ✅ | — | — |
+| Remote Control (lien et QR code) | ✅ claude.ai, app Claude | — | ✅ antigravity.google.com |
 
 - **Onglet Agents d'un projet** : un terminal sur la session tmux du projet, créée au besoin avec l'agent
   dedans. Quand l'agent se termine, tu retrouves le shell du projet. En SSH :
@@ -413,6 +413,12 @@ Connecte chacun une fois, dans un terminal : `claude` puis `/login`, `codex logi
   fonctionne sauf les chiffres d'utilisation. Antigravity lit le `AGENTS.md` du projet : le formulaire de
   nouveau projet peut en créer un. Au premier lancement, `agy` demande une palette de couleurs et si tu
   partages tes données d'utilisation avec Google : réponds une fois dans son terminal.
+- **Remote Control d'Antigravity** : le bouton Remote Control tape `/remote-control` dans la session (ou
+  l'option de lancement démarre `agy --remote-control`) ; Helmshell affiche le lien antigravity.google.com et
+  son QR code, pour suivre la session sur le web ou depuis ton téléphone avec le même compte Google.
+  `/remote-control off` dans le terminal le coupe. La fonction doit être activée sur ton compte Google. Codex
+  n'a pas d'équivalent pour le CLI sous Linux : l'accès à distance d'OpenAI passe par l'app de bureau ChatGPT
+  (macOS, Windows).
 - **Mode Automatique d'Antigravity** : il a besoin des espaces de noms utilisateur. Sur Ubuntu 23.10+, AppArmor
   les interdit par défaut (`kernel.apparmor_restrict_unprivileged_userns = 1`) : `agy` repasse alors en mode
   « demander », et les commandes des tâches de fond sont refusées. Paramètres › Agents te prévient ; le

@@ -722,7 +722,8 @@ def main():
                 ag = info["agents"][2]
                 assert ag["id"] == "antigravity" and ag["label"] == "Antigravity" and ag["default_mode"] == "auto", ag
                 assert [m["id"] for m in ag["modes"]] == ["plan", "accept-edits", "auto", "full-access"], ag
-                assert ag["remote_control"] is False and ag["report_mode"] == "plan" and ag["usage"] is True, ag
+                assert ag["remote_control"] is True and ag["report_mode"] == "plan" and ag["usage"] is True, ag
+                assert ag["rc_home"] == "https://antigravity.google.com" and info["agents"][1]["remote_control"] is False
                 # Commandes construites
                 orig_bin = AG.bin
                 AG.bin = lambda: "agy"
@@ -736,8 +737,23 @@ def main():
                     assert sl["type"] == "command" and "agy_statusline.py" in sl["command"] and sl["stack_with_default"], sl
                     cmd = AG.cmd_interactive("/p", "accept-edits", resume_id="c0ffee00-1111")
                     assert cmd[1:5] == ["--mode", "accept-edits", "--conversation", "c0ffee00-1111"], cmd
+                    assert "--remote-control" not in cmd
+                    cmd = AG.cmd_interactive("/p", "auto", rc=True)
+                    assert cmd[3] == "--remote-control", cmd
                 finally:
                     AG.bin = orig_bin
+                # Remote Control lu à l'écran (sorties réelles d'agy 1.5.28) : dernier message on/off
+                rc_on = ("> /remote-control\n  ⎿  Remote control on for this session.\n     Hostname: hote-demo\n"
+                         "     Open https://antigravity.google.com/r/0a1b2c3d-v2 on another device to take over.\n")
+                rc_conv = ("  ⎿  Remote control on for this session.\n     Hostname: hote-demo\n     Open "
+                           "https://antigravity.google.com/r/0a1b2c3d-v2?p=c%2F4e5f6a7b on another device to continue"
+                           " this conversation.\n")
+                rc_off = "  ⎿  Remote control off. This machine is no longer reachable from other devices.\n"
+                assert AG.rc_state("> bonjour\n") == ("", None)
+                assert AG.rc_state(rc_on) == ("https://antigravity.google.com/r/0a1b2c3d-v2", True)
+                assert AG.rc_state(rc_on + rc_off) == ("", False)
+                assert AG.rc_state(rc_on + rc_off + rc_conv) == (
+                    "https://antigravity.google.com/r/0a1b2c3d-v2?p=c%2F4e5f6a7b", True)
                 # Sortie stream-json (exemples de la documentation : init, step_update, result)
                 sample = [
                     '{"event":"init","conversation_id":"conv-1234","init":{"cwd":"/p","tools":["run_command"],"permission_mode":"request-review"}}',
@@ -887,7 +903,11 @@ def main():
                 assert CL.repo_key("x", None, "antigravity") == "antigravity:x"
                 st = c.call("GET", f"/api/projects/{slug}/claude/repo?agent=antigravity")
                 assert st["exists"] is False and st["name"] == "agy-" + slug, st
-                c.call("POST", f"/api/projects/{slug}/claude/repo/rc?agent=antigravity", {}, expect=400)
+                c.call("PUT", "/api/settings", {"antigravity_bin": str(tmp / "absent" / "agy")})
+                try:  # agy absent : pas de session lancée pour Remote Control, erreur claire
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/rc?agent=antigravity", {}, expect=400)
+                finally:
+                    c.call("PUT", "/api/settings", {"antigravity_bin": ""})
                 c.call("POST", f"/api/projects/{slug}/claude/repo/open?agent=antigravity", {"mode": "read-only"}, expect=400)
                 sent = []
                 orig_send = events.notify.send
@@ -1077,7 +1097,14 @@ def main():
                                 "  echo '{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-fake-0001\",\"status\":\"SUCCESS\",\"response\":\"Fait par le faux Antigravity\",\"duration_seconds\":1,\"num_turns\":1,\"usage\":{}}}'\n"
                                 "  exit 0\n"
                                 "fi\n"
-                                "exec sleep 60\n")
+                                # TUI : répond à /remote-control comme agy (message, puis lien)
+                                "rc_on() { printf 'Remote control on for this session.\\n"
+                                "Open https://antigravity.google.com/r/fake-instance-v2 on another device to take over.\\n'; }\n"
+                                "case \" $* \" in *' --remote-control '*) rc_on;; esac\n"
+                                # awk au premier plan (pas un shell : Helmshell y voit l'agent qui tourne)
+                                "exec awk '/^\\/remote-control off/ { print \"Remote control off. No longer reachable.\"; fflush(); next }\n"
+                                "/^\\/remote-control/ { print \"Remote control on for this session.\"; "
+                                "print \"Open https://antigravity.google.com/r/fake-instance-v2 on another device.\"; fflush() }'\n")
                 fake.chmod(0o755)
                 import shutil as sh
                 if not sh.which("tmux"):
@@ -1103,6 +1130,24 @@ def main():
                     assert terms and terms[0]["agent"] == "antigravity" and terms[0]["slug"] == slug, terms
                     copies = c.call("GET", f"/api/projects/{slug}/branches")
                     assert all(set(x["agents"]) == {"codex", "antigravity"} for x in copies), copies
+                    # Remote Control : Helmshell tape /remote-control et relève le lien ; « off » le coupe
+                    assert st["rc"] is False and st["url"] == "", st
+                    st = c.call("POST", f"/api/projects/{slug}/claude/repo/rc?agent=antigravity", {})
+                    assert st["rc"] is True and st["url"] == "https://antigravity.google.com/r/fake-instance-v2", st
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/send?agent=antigravity", {"text": "/remote-control off"})
+                    time.sleep(0.5)
+                    st = c.call("GET", f"/api/projects/{slug}/claude/repo?agent=antigravity")
+                    assert st["rc"] is False and st["url"] == "", st
+                    # Ouverture avec la case Remote Control : agy --remote-control
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/kill?agent=antigravity", {})
+                    c.call("POST", f"/api/projects/{slug}/claude/repo/open?agent=antigravity", {"mode": "auto", "rc": True})
+                    for _ in range(40):
+                        st = c.call("GET", f"/api/projects/{slug}/claude/repo?agent=antigravity")
+                        if st["rc"]:
+                            break
+                        time.sleep(0.25)
+                    assert st["rc"] and "fake-instance" in st["url"], st
+                    assert "--mode auto --remote-control --settings" in args_f.read_text(), args_f.read_text()
                     c.call("POST", f"/api/projects/{slug}/claude/repo/kill?agent=antigravity", {})
                     t = c.call("POST", f"/api/projects/{slug}/tasks", {"prompt": "Dis bonjour", "agent": "antigravity"})
                     assert t["agent"] == "antigravity" and t["mode"] == "auto", t

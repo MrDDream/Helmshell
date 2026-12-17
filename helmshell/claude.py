@@ -198,8 +198,9 @@ def send(slug, text=None, key=None):
 #
 # Les autres agents du registre (Codex, Antigravity) ont chacun leur session par projet, à côté :
 # « codex-<projet> », « agy-<projet> » (« …@<branche> » pour la copie d'une branche). Les fonctions repo_*
-# prennent `agent="claude"` (défaut) ou l'identifiant d'un autre agent. Pour eux : pas de Remote Control ni
-# de lien claude.ai ; leur état (travaille, attend une validation) est lu à l'écran du TUI.
+# prennent `agent="claude"` (défaut) ou l'identifiant d'un autre agent. Leur état (travaille, attend une
+# validation) est lu à l'écran du TUI ; Remote Control pour ceux qui l'ont (Antigravity : /remote-control,
+# lien antigravity.google.com relevé à l'écran), pas pour Codex.
 
 SHELLS = {"bash", "zsh", "sh", "dash", "fish", "-bash", "-zsh", "login"}
 
@@ -302,8 +303,9 @@ def repo_state(slug, branch=None, agent="claude"):
             code, out = _tmux("capture-pane", "-p", "-J", "-t", f"={name}:")
             status, question = ag.live_status(path, created - 5, out if code == 0 else "")
         ctx = ag.session_context(path, created - 5) if alive else None
+        url, rc = _other_rc(ag, name, alive)
         return {"exists": True, "name": name, "branch": branch, "agent": agent, "claude": alive, "alive": alive,
-                "command": cmd, "created": created, "url": "", "rc": False, "status": status,
+                "command": cmd, "created": created, "url": url, "rc": rc, "status": status,
                 "question": question, "since": 0, "context": ctx}
     code, out = _tmux("capture-pane", "-p", "-J", "-t", f"={name}:", "-S", "-2000")
     urls = URL_RE.findall(out if code == 0 else "")
@@ -324,6 +326,26 @@ def repo_state(slug, branch=None, agent="claude"):
             "status": (info or {}).get("status", "") if alive else "",
             "since": ((info or {}).get("statusUpdatedAt") or 0) / 1000,
             "context": _context(info) if alive else None}
+
+
+def _other_rc(ag, name, alive):
+    """(lien, actif) du Remote Control d'un autre agent : dernier message à l'écran, sinon celui gardé dans la
+    session (le message finit par sortir de l'historique du terminal)."""
+    if not ag.remote_control or not alive:
+        return "", False
+    code, out = _tmux("capture-pane", "-p", "-J", "-t", f"={name}:", "-S", "-2000")
+    url, on = ag.rc_state(out if code == 0 else "")
+    saved = _session_env(name, "HELMSHELL_RC_URL")
+    if on is None:
+        return saved, bool(saved)
+    if not on:
+        if saved:
+            _tmux("set-environment", "-t", "=" + name, "-u", "HELMSHELL_RC_URL")
+        return "", False
+    url = url or saved or ag.rc_home
+    if url != saved:
+        _tmux("set-environment", "-t", "=" + name, "HELMSHELL_RC_URL", url)
+    return url, True
 
 
 def _context(info):
@@ -367,16 +389,16 @@ def _claude_cmd(slug, rc=False, mode=None, cont=False, branch=None):
     return cmd
 
 
-def _other_cmd(slug, agent, mode=None, cont=False, branch=None, resume_id=None):
+def _other_cmd(slug, agent, mode=None, cont=False, branch=None, resume_id=None, rc=False):
     """Commande du TUI d'un agent autre que Claude (Codex, Antigravity)."""
     from . import agents
     ag = agents.require(agent)
-    return ag.interactive_cmd(_where(slug, branch, agent)[1], mode, cont, resume_id)
+    return ag.interactive_cmd(_where(slug, branch, agent)[1], mode, cont, resume_id, rc and ag.remote_control)
 
 
 def _agent_cmd(slug, agent="claude", rc=False, mode=None, cont=False, branch=None):
     if agent != "claude":
-        return _other_cmd(slug, agent, mode, cont, branch)
+        return _other_cmd(slug, agent, mode, cont, branch, rc=rc)
     return _claude_cmd(slug, rc, mode, cont, branch)
 
 
@@ -384,6 +406,16 @@ def _type(name, cmd):
     """Tape la commande dans le shell de la session puis Entrée."""
     _tmux("send-keys", "-t", f"={name}:", "-l", shlex.join(cmd))
     _tmux("send-keys", "-t", f"={name}:", "Enter")
+
+
+def _relaunch(name, agent, cmd):
+    """Relance l'agent dans une session restée sur le shell. Le lien Remote Control de la session précédente ne
+    vaut plus ; pour les agents dont on lit l'état Remote Control à l'écran, on efface aussi le terminal."""
+    _tmux("set-environment", "-t", "=" + name, "-u", "HELMSHELL_RC_URL")
+    if agent != "claude" and _registry()[agent].remote_control:
+        _tmux("send-keys", "-R", "-t", f"={name}:")
+        _tmux("clear-history", "-t", f"={name}:")
+    _type(name, cmd)
 
 
 def _new_shell(slug, branch=None, agent="claude"):
@@ -412,7 +444,10 @@ def repo_ensure(slug, rc=False, mode=None, cont=False, branch=None, agent="claud
     # le shell du projet (et la commande dans l'historique), et tmux voit l'agent au premier plan.
     _new_shell(slug, branch, agent)
     _type(name, cmd)
-    if agent != "claude":
+    if agent != "claude" and rc and _registry()[agent].remote_control:
+        log_activity(_("{agent} lancé dans tmux « {name} » ({label}) avec Remote Control", agent=_label(agent),
+                       name=name, label=label), "claude", slug)
+    elif agent != "claude":
         log_activity(_("{agent} lancé dans tmux « {name} » ({label})", agent=_label(agent), name=name, label=label),
                      "claude", slug)
     elif rc:
@@ -436,7 +471,7 @@ def repo_open(slug, mode=None, cont=False, rc=False, branch=None, agent="claude"
         raise ApiError(_("{agent} est déjà ouvert dans ce projet", agent=_label(agent)))
     if st["exists"]:
         # Session tmux restée sur le shell : on y relance l'agent
-        _type(st["name"], _agent_cmd(slug, agent, rc, mode, cont, branch))
+        _relaunch(st["name"], agent, _agent_cmd(slug, agent, rc, mode, cont, branch))
     else:
         repo_ensure(slug, rc, mode, cont, branch, agent)
     time.sleep(0.8)
@@ -444,15 +479,28 @@ def repo_open(slug, mode=None, cont=False, rc=False, branch=None, agent="claude"
 
 
 def repo_remote_control(slug, branch=None, agent="claude"):
-    """Active Remote Control dans la session du dépôt (la crée ou relance Claude au besoin)."""
-    if _agent_id(agent) != "claude":
-        raise ApiError(_("Remote Control n'existe que pour Claude Code"))
-    st = repo_state(slug, branch)
+    """Active Remote Control dans la session du dépôt (la crée ou relance l'agent au besoin)."""
+    agent = _agent_id(agent)
+    ag = _registry()[agent]
+    if not ag.remote_control:
+        raise ApiError(_("{agent} n'a pas de Remote Control", agent=_label(agent)))
+    st = repo_state(slug, branch, agent)
     name = st["name"]
     if not st["exists"]:
-        repo_ensure(slug, rc=True, branch=branch)
+        repo_ensure(slug, rc=True, branch=branch, agent=agent)
     elif not st["claude"]:
-        _type(name, _claude_cmd(slug, rc=True, branch=branch))
+        _relaunch(name, agent, _agent_cmd(slug, agent, rc=True, branch=branch))
+    elif agent != "claude":
+        # agy annonce « Remote control on » et le lien sous la commande
+        _tmux("send-keys", "-t", f"={name}:", "-l", "/remote-control")
+        time.sleep(0.5)  # laisse l'autocomplétion des commandes s'afficher
+        _tmux("send-keys", "-t", f"={name}:", "Enter")
+        for _i in range(16):
+            time.sleep(0.5)
+            code, out = _tmux("capture-pane", "-p", "-J", "-t", f"={name}:")
+            if code == 0 and ag.rc_state(out)[1]:
+                break
+        return repo_state(slug, branch, agent)
     else:
         _tmux("send-keys", "-t", f"={name}:", "-l", "/remote-control")
         time.sleep(0.4)  # laisse l'autocomplétion des commandes s'afficher
@@ -467,7 +515,7 @@ def repo_remote_control(slug, branch=None, agent="claude"):
                     _tmux("send-keys", "-t", f"={name}:", "Escape")
                 return st
     time.sleep(1.2)
-    return repo_state(slug, branch)
+    return repo_state(slug, branch, agent)
 
 
 def repo_restart(slug, branch=None, agent="claude"):
@@ -477,9 +525,7 @@ def repo_restart(slug, branch=None, agent="claude"):
     if not st["exists"]:
         repo_ensure(slug, branch=branch, agent=agent)
     elif not st["alive"]:
-        if agent == "claude":
-            _tmux("set-environment", "-t", "=" + st["name"], "-u", "HELMSHELL_RC_URL")
-        _type(st["name"], _agent_cmd(slug, agent, branch=branch))
+        _relaunch(st["name"], agent, _agent_cmd(slug, agent, branch=branch))
     time.sleep(0.6)
     return repo_state(slug, branch, agent)
 
@@ -588,7 +634,9 @@ def repo_resume(slug, sid, agent="claude"):
         cmd[1:1] = ["--resume", sid]
     if not st["exists"]:
         _new_shell(slug, agent=agent)
-    _type(name, cmd)
+        _type(name, cmd)
+    else:
+        _relaunch(name, agent, cmd)
     meta = config.project_meta(slug)
     log_activity(_("Conversation reprise dans tmux « {name} » ({label})", name=name, label=meta.get("name") or slug),
                  "claude", slug)

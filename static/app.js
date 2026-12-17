@@ -375,13 +375,21 @@ const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravit
 const AGENT_IDS = Object.keys(AGENT_LABELS);
 const agentId = (a) => (AGENT_IDS.includes(a) ? a : 'claude');
 const agentShort = (a) => AGENT_SHORT[agentId(a)];
-// Agent autre que Claude Code : pas de Remote Control, état (travaille, attend une validation) lu à l'écran
+// Agent autre que Claude Code : état (travaille, attend une validation) lu à l'écran du TUI
 const isOther = (a) => agentId(a) !== 'claude';
 const permTitle = (a) => ({ codex: t('Permissions de Codex'), antigravity: t('Permissions d’Antigravity') }[agentId(a)] || t('Permissions de Claude'));
 // Logo d'un agent ; celui de Codex est noir : inversé en thème sombre (et sur les fonds de terminal, par le CSS)
 const agentLogo = (a, size = 18, cls = '') => `<img class="alogo alogo-${agentId(a)}${agentId(a) === 'codex' ? ' inv-dark' : ''}${cls ? ` ${cls}` : ''}" src="/logos/${agentId(a)}.svg" alt="" width="${size}" height="${size}">`;
 const agentDef = (a) => (agentsInfo?.agents || []).find((x) => x.id === agentId(a)) || null;
 const agentOn = (a) => !!agentDef(a)?.available;
+// Remote Control : Claude (claude.ai, app Claude) et Antigravity (antigravity.google.com) ; pas Codex
+const RC_SITES = { claude: ['https://claude.ai/code', 'claude.ai'], antigravity: ['https://antigravity.google.com', 'antigravity.google.com'] };
+const rcOn = (a) => !!(agentDef(a)?.remote_control ?? RC_SITES[agentId(a)]);
+const rcHome = (a) => agentDef(a)?.rc_home || RC_SITES[agentId(a)]?.[0] || '';
+const rcSite = (a) => agentDef(a)?.rc_site || RC_SITES[agentId(a)]?.[1] || '';
+const rcWhere = (a) => (isOther(a) ? t('Aussi depuis {site}, sur le web ou le téléphone', { site: rcSite(a) }) : t('Aussi depuis l’app Claude ou claude.ai'));
+const rcOpened = (a, rc) => (isOther(a) ? (rc ? t('{agent} ouvert avec Remote Control', { agent: agentShort(a) }) : t('{agent} ouvert', { agent: agentShort(a) }))
+  : rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
 const availableAgents = () => (agentsInfo?.agents || []).filter((x) => x.available).map((x) => x.id);
 function agentModes(a) {
   const d = agentDef(a);
@@ -953,7 +961,7 @@ async function defaultMode() {
   return defaultModeCache || 'acceptEdits';
 }
 // opts.open : ouverture dans le terminal du projet (tmux), avec le choix de l'agent (opts.agent : choix initial)
-// et la case Remote Control (Claude seulement). Sans : session Claude en arrière-plan (`claude remote-control`),
+// et la case Remote Control (agents qui l'ont : Claude, Antigravity). Sans : session Claude en arrière-plan (`claude remote-control`),
 // avec l'option des copies de travail.
 function startDialog(name, mode, canWorktree = false, opts = {}) {
   return new Promise((resolve) => {
@@ -974,7 +982,7 @@ function startDialog(name, mode, canWorktree = false, opts = {}) {
       ${choices.length > 1 ? `<div class="seg sm sd-agents" role="group" aria-label="${t('Agent')}">${choices.map((a) => `<button type="button" class="ico" data-agent="${a}" aria-pressed="${a === agent}">${agentLogo(a, 18)}${AGENT_LABELS[a]}</button>`).join('')}</div>` : ''}
       <div class="otiles">
         ${tile('cont', 'undo', t('Reprendre la dernière session'), t('Sinon, une nouvelle conversation'), opts.cont !== false)}
-        ${opts.open ? tile('rc', 'phone', 'Remote Control', t('Aussi depuis l’app Claude ou claude.ai'), !!opts.rc, `id="sd-rc" ${agent === 'claude' ? '' : 'hidden'}`) : ''}
+        ${opts.open ? tile('rc', 'phone', 'Remote Control', rcWhere(agent), !!opts.rc, `id="sd-rc" ${rcOn(agent) ? '' : 'hidden'}`) : ''}
       </div>
       <fieldset class="modes grid">${modesHtml(agent)}</fieldset>
       ${canWorktree && !opts.open ? `<label class="row small" style="gap:8px;flex-wrap:nowrap;align-items:flex-start"><input type="checkbox" name="wt" style="accent-color:var(--accent);width:16px;height:16px;margin-top:2px"><span>${t('Une copie de travail (worktree Git) par conversation')}<br><span class="muted">${t('Plusieurs conversations ouvertes depuis claude.ai travaillent en parallèle sans se marcher dessus.')}</span></span></label>` : ''}
@@ -991,11 +999,11 @@ function startDialog(name, mode, canWorktree = false, opts = {}) {
       $('#sd-title', d).innerHTML = title(agent);
       $('.modes', d).innerHTML = modesHtml(agent);
       const rc = $('#sd-rc', d);
-      if (rc) rc.hidden = agent !== 'claude';
+      if (rc) { rc.hidden = !rcOn(agent); $('.otile-t small', rc).textContent = rcWhere(agent); }
     };
     d.addEventListener('close', () => {
       const f = $('form', d);
-      const r = d.returnValue === 'ok' ? { agent, mode: f.mode?.value || modeFor(agent), cont: f.cont.checked, spawn: f.wt?.checked ? 'worktree' : null, rc: agent === 'claude' && !!f.rc?.checked } : null;
+      const r = d.returnValue === 'ok' ? { agent, mode: f.mode?.value || modeFor(agent), cont: f.cont.checked, spawn: f.wt?.checked ? 'worktree' : null, rc: rcOn(agent) && !!f.rc?.checked } : null;
       d.remove();
       resolve(r);
     });
@@ -1021,7 +1029,7 @@ async function launchClaude(slug, name, agent = 'claude', lock = false) {
   try {
     await api('POST', `/api/projects/${enc(slug)}/claude/repo/open${brQ(null, r.agent)}`, { mode: r.mode, continue: r.cont, rc: r.rc });
   } catch (e) { fail(e); return false; }
-  toast(isOther(r.agent) ? t('{agent} ouvert', { agent: agentShort(r.agent) }) : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
+  toast(rcOpened(r.agent, r.rc));
   setAgentPref(slug, r.agent);
   location.hash = claudeHash(slug, null, r.agent);
   return true;
@@ -1369,7 +1377,8 @@ function sessionRows(sessions) {
 /* Sessions « dépôt » : Claude interactif dans le tmux qui porte le nom du dossier */
 const repoStatus = (r, agent = agentShort(r.agent)) => (isOther(r.agent) ? (!r.claude ? { short: t('Shell · {agent} arrêté', { agent }), cls: 'warn', lead: '' }
   : r.status === 'waiting' ? { short: t('{agent} attend ta validation', { agent }), cls: 'warn', lead: 'warn' }
-    : r.status === 'busy' ? { short: t('{agent} travaille', { agent }), cls: 'ok', lead: 'ok' } : { short: t('{agent} actif dans le terminal', { agent }), cls: 'ok', lead: 'ok' })
+    : r.status === 'busy' ? { short: t('{agent} travaille', { agent }), cls: 'ok', lead: 'ok' }
+      : r.rc ? { short: t('Remote Control actif'), cls: 'ok', lead: 'ok' } : { short: t('{agent} actif dans le terminal', { agent }), cls: 'ok', lead: 'ok' })
   : !r.claude ? { short: t('Shell · Claude arrêté'), cls: 'warn', lead: '' }
     : r.rc ? { short: t('Remote Control actif'), cls: 'ok', lead: 'ok' } : { short: t('Claude actif dans le terminal'), cls: 'ok', lead: 'ok' });
 // Session tmux d'une branche en parallèle : ?branch=x côté API, ?branche=x dans l'adresse de la page.
@@ -1380,7 +1389,7 @@ const claudeHash = (slug, b, a) => `#/projets/${enc(slug)}/claude${qs([['branche
 function repoRows(list, { compact = false } = {}) {
   return list.map((r) => {
     const st = repoStatus(r);
-    const link = r.rc ? `<a class="btn ${compact ? '' : 'sm'}" href="${esc(r.url || 'https://claude.ai/code')}" target="_blank" rel="noopener">${ic('external', compact ? 18 : 14, 2)}${compact ? t('Ouvrir') : 'claude.ai'}</a>` : '';
+    const link = r.rc ? `<a class="btn ${compact ? '' : 'sm'}" href="${esc(r.url || rcHome(r.agent))}" target="_blank" rel="noopener">${ic('external', compact ? 18 : 14, 2)}${compact ? t('Ouvrir') : esc(rcSite(r.agent))}</a>` : '';
     if (compact) {
       return `<div class="list-row"><span class="lead ${st.lead}" aria-hidden="true">${ic('term', 20, 2)}</span>
         <a class="two plain" href="${claudeHash(r.slug, r.branch, r.agent)}"><span>${agentLogo(r.agent, 14)} ${esc(r.name)}</span><span class="sub">${esc(st.short)} · tmux ${esc(r.tmux)}</span></a>${link}</div>`;
@@ -2591,22 +2600,25 @@ async function viewProject(main, slug, tab, query) {
     const r = S.repo;
     if (!r || !$('#repo-acts')) return;
     $('#repo-name').textContent = `tmux · ${r.name}`;
+    // Remote Control (Claude, Antigravity) : actif → lien et QR code ; sinon Helmshell tape /remote-control
+    const rcBtn = !rcOn(S.agent) ? ''
+      : r.rc ? `<button class="btn sm tonal rc-btn on" data-act="rc-pop" aria-haspopup="true" title="${t('Remote Control actif : lien et QR code')}">${ic('phone', 16, 2)}<span class="hide-sm">Remote Control</span><span class="dot ok"></span></button>`
+        : r.claude ? `<button class="btn sm rc-btn" data-act="repo-rc" title="${isAlt() ? t('Piloter cette session depuis {site} (Helmshell tape /remote-control)', { site: rcSite(S.agent) }) : t('Piloter cette session depuis l’app Claude ou claude.ai (Helmshell tape /remote-control)')}">${ic('phone', 16, 2)}<span class="hide-sm">Remote Control</span></button>` : '';
     if (isAlt()) {
-      // Codex, Antigravity : pas de Remote Control (propre à Claude) ; état lu à l'écran de leur terminal
+      // Codex, Antigravity : état lu à l'écran de leur terminal
       const v = { agent: agentShort(S.agent) };
       setHTML($('#repo-st'), !r.exists ? `<span class="pill sm">${t('Session fermée')}</span>`
         : !r.claude ? `<span class="pill sm warn"><span class="dot"></span>${t('{agent} arrêté · shell', v)}</span>`
           : r.status === 'waiting' ? `<span class="pill sm warn" title="${esc(r.question || '')}"><span class="dot"></span>${t('{agent} attend ta validation', v)}</span>${ctxPill(r.context)}`
             : `<span class="pill sm ok"><span class="dot"></span>${r.status === 'busy' ? t('{agent} travaille', v) : t('{agent} actif', v)}</span>${ctxPill(r.context)}`);
       setHTML($('#repo-acts'), `${r.exists && !r.claude ? `<button class="btn sm primary" data-act="repo-restart">${ic('play', 16, 2)}${t('Relancer {agent}', v)}</button>` : ''}
-        <button class="btn icon sm" data-act="repo-more" aria-label="${t('Plus d’actions sur la session tmux')}">${ic('dotsV', 20)}</button>`);
+        ${rcBtn}<button class="btn icon sm" data-act="repo-more" aria-label="${t('Plus d’actions sur la session tmux')}">${ic('dotsV', 20)}</button>`);
       return;
     }
     setHTML($('#repo-st'), !r.exists ? `<span class="pill sm">${t('Session fermée')}</span>`
       : r.claude ? `<span class="pill sm ok"><span class="dot"></span>${r.status === 'busy' ? t('Claude travaille') : t('Claude actif')}</span>${ctxPill(r.context)}` : `<span class="pill sm warn"><span class="dot"></span>${t('Claude arrêté · shell')}</span>`);
     setHTML($('#repo-acts'), `${r.exists && !r.claude ? `<button class="btn sm primary" data-act="repo-restart">${ic('play', 16, 2)}${t('Relancer Claude')}</button>` : ''}
-      ${r.rc ? `<button class="btn sm tonal rc-btn on" data-act="rc-pop" aria-haspopup="true" title="${t('Remote Control actif : lien et QR code')}">${ic('phone', 16, 2)}<span class="hide-sm">Remote Control</span><span class="dot ok"></span></button>`
-    : r.claude ? `<button class="btn sm rc-btn" data-act="repo-rc" title="${t('Piloter cette session depuis l’app Claude ou claude.ai (Helmshell tape /remote-control)')}">${ic('phone', 16, 2)}<span class="hide-sm">Remote Control</span></button>` : ''}
+      ${rcBtn}
       <button class="btn icon sm" data-act="repo-more" aria-label="${t('Plus d’actions sur la session tmux')}">${ic('dotsV', 20)}</button>`);
   }
   function drawHeadless() {
@@ -3200,7 +3212,7 @@ async function viewProject(main, slug, tab, query) {
     try {
       await api('POST', `${P}/claude/repo/open${brQ(S.br, r.agent)}`, { mode: r.mode, continue: r.cont, rc: r.rc });
     } catch (e) { fail(e); return; }
-    toast(isOther(r.agent) ? t('{agent} ouvert', { agent: agentShort(r.agent) }) : r.rc ? t('Claude ouvert avec Remote Control') : t('Claude ouvert'));
+    toast(rcOpened(r.agent, r.rc));
     if (r.agent !== S.agent) { openClaude(r.agent); return; }
     S.repo = null; S.repoKey = '';
     openClaude();
@@ -3357,7 +3369,7 @@ async function viewProject(main, slug, tab, query) {
       const pop = popover(el, `<div class="rc-pop">
         <b class="rc-on">${ic('check', 18, 2.2)}${t('Remote Control actif')}</b>
         ${r.url ? `<div class="qr" id="qr-rc" role="img" aria-label="${t('QR code de la session')}"></div>
-          <span class="small muted">${t('Scanne avec ton téléphone pour reprendre la session dans l’app Claude. Ce terminal reste synchronisé.')}</span>
+          <span class="small muted">${isAlt() ? t('Scanne avec ton téléphone pour reprendre la session sur {site}. Ce terminal reste synchronisé.', { site: rcSite(S.agent) }) : t('Scanne avec ton téléphone pour reprendre la session dans l’app Claude. Ce terminal reste synchronisé.')}</span>
           <div class="row nowrap" style="gap:6px;width:100%"><a class="btn sm tonal grow" href="${esc(r.url)}" target="_blank" rel="noopener">${ic('external', 16, 2)}${t('Ouvrir')}</a><button class="btn sm" data-x="copy">${ic('copy', 16, 2)}${t('Copier le lien')}</button></div>`
     : `<span class="small muted">${t('La session apparaît dans claude.ai/code et dans l’app Claude. Helmshell peut afficher son lien et son QR code en tapant /remote-control.')}</span>
           <button class="btn sm tonal" data-x="show">${ic('qr', 16, 2)}${t('Afficher le lien')}</button>`}</div>`, (e) => {
@@ -3895,7 +3907,7 @@ function sessionCard(r, p) {
       <button class="btn icon sm" data-act="s-more" ${da} aria-label="${t('Plus d’actions pour {name}', { name: esc(r.name) })}">${ic('dotsV', 20)}</button>
     </div>
     <div class="row s-head2" style="gap:6px"><span class="pill s-state ${st.cls}"><span class="dot"></span>${esc(st.text)}</span>
-      ${r.rc ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || 'https://claude.ai/code')}">${ic('phone', 13, 2)}Remote Control</button>` : ''}</div>
+      ${r.rc ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || rcHome(r.agent))}">${ic('phone', 13, 2)}Remote Control</button>` : ''}</div>
     <pre class="spreview" data-act="s-term" ${da} title="${t('Ouvrir le terminal')}">${esc(r.preview ?? '…')}</pre>
     <form class="ssend" ${da} autocomplete="off">
       <input name="msg" placeholder="${r.claude ? (other ? t('Envoyer à {agent}…', { agent: agentShort(r.agent) }) : t('Envoyer à Claude…')) : t('Commande dans le shell…')}" aria-label="${t('Envoyer un message à {name}', { name: esc(r.name) })}" maxlength="2000">
@@ -3903,7 +3915,7 @@ function sessionCard(r, p) {
     </form>
     <div class="row sacts" style="gap:6px">
       <button type="button" class="btn sm tonal" data-act="s-term" ${da}>${ic('term', 16, 2)}${t('Terminal')}</button>
-      ${r.claude && !r.rc && !other ? `<button type="button" class="btn sm" data-act="s-rc" ${da}>${ic('phone', 16, 2)}Remote Control</button>` : ''}
+      ${r.claude && !r.rc && rcOn(r.agent) ? `<button type="button" class="btn sm" data-act="s-rc" ${da}>${ic('phone', 16, 2)}Remote Control</button>` : ''}
       <span class="grow"></span>
       <button type="button" class="btn sm ghost" data-act="s-key" data-k="Escape" ${da} title="${t('Touche Échap')}">${t('Échap')}</button>
       <button type="button" class="btn sm ghost" data-act="s-key" data-k="C-c" ${da} title="${t('Interrompre (Ctrl C)')}">Ctrl C</button>
@@ -3956,13 +3968,13 @@ async function viewSessions(main) {
         const st = sessionState(r);
         card.className = `scard ${st.cls}`;
         setHTML($('.s-head2', card), `<span class="pill s-state ${st.cls}"><span class="dot"></span>${esc(st.text)}</span>
-          ${r.rc && !isOther(r.agent) ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || 'https://claude.ai/code')}">${ic('phone', 13, 2)}Remote Control</button>` : ''}`);
+          ${r.rc ? `<button type="button" class="pill ok" data-act="s-qr" data-url="${esc(r.url || rcHome(r.agent))}">${ic('phone', 13, 2)}Remote Control</button>` : ''}`);
         if (r.preview !== undefined) {
           const pre = $('.spreview', card);
           if (pre.textContent !== r.preview) pre.textContent = r.preview || ' ';
         }
         const rcBtn = $('[data-act=s-rc]', card);
-        if (rcBtn && (r.rc || !r.claude || isOther(r.agent))) rcBtn.remove();
+        if (rcBtn && (r.rc || !r.claude || !rcOn(r.agent))) rcBtn.remove();
       }
     }
     setHTML($('#headless'), headless.length ? `<section class="card" style="overflow:hidden;padding-bottom:8px"><div class="card-head sm"><h2>${t('En arrière-plan')}</h2><span class="small muted">claude remote-control</span></div>${sessionRows(headless)}</section>` : '');
@@ -4040,9 +4052,9 @@ async function viewSessions(main) {
     's-key': (el) => send(el.dataset.key, { key: el.dataset.k }),
     's-rc': async (el) => {
       const s = byKey(el.dataset.key);
-      if (!s || isOther(s.agent)) return;
+      if (!s || !rcOn(s.agent)) return;
       el.disabled = true;
-      try { const r = await api('POST', `/api/projects/${enc(s.slug)}/claude/repo/rc${brQ(s.branch)}`); toast(r.url ? t('Remote Control activé') : t('Commande /remote-control envoyée')); loadPreviews(); } catch (e) { fail(e); el.disabled = false; }
+      try { const r = await api('POST', `/api/projects/${enc(s.slug)}/claude/repo/rc${brQ(s.branch, s.agent)}`); toast(r.url ? t('Remote Control activé') : t('Commande /remote-control envoyée')); loadPreviews(); } catch (e) { fail(e); el.disabled = false; }
     },
     's-qr': (el) => {
       const url = el.dataset.url;

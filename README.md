@@ -386,7 +386,7 @@ in once, in a terminal: `claude` then `/login`, `codex login --device-auth`, or 
 | Context used by each session | ✅ | ✅ | ✅ |
 | Past conversations: read, resume | ✅ | ✅ | ✅ |
 | Permission modes | 5 modes, from "ask" to "auto" | Read only, Automatic, Full access | Plan first, Accept edits, Automatic, Full access |
-| Remote Control (claude.ai link and QR code) | ✅ | — | — |
+| Remote Control (link and QR code) | ✅ claude.ai, Claude app | — | ✅ antigravity.google.com |
 
 - **Agents tab of a project**: a terminal on the tmux session of the project, created when needed with the
   agent inside. When the agent exits, you get the project's shell back. Over SSH:
@@ -406,6 +406,11 @@ in once, in a terminal: `claude` then `/login`, `codex login --device-auth`, or 
   in `~/.gemini/antigravity-cli/settings.json`), everything works except the usage figures. Antigravity reads
   the project's `AGENTS.md`: the new project form can create one. The first time you open it, `agy` asks
   for a color scheme and whether to share usage data with Google: answer once in its terminal.
+- **Antigravity Remote Control**: the Remote Control button types `/remote-control` in the session (or the
+  launch option starts `agy --remote-control`); Helmshell shows the antigravity.google.com link and its QR
+  code, to follow the session from the web or your phone with the same Google account. `/remote-control off`
+  in the terminal turns it off. Your Google account must have the feature enabled. Codex has no equivalent
+  for the CLI on Linux: OpenAI's remote access goes through the ChatGPT desktop app (macOS, Windows).
 - **Antigravity's Automatic mode** needs user namespaces. On Ubuntu 23.10+, AppArmor forbids them by default
   (`kernel.apparmor_restrict_unprivileged_userns = 1`): `agy` then falls back to asking, and background tasks
   have their commands refused. Settings › Agents warns you; the fix is

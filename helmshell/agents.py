@@ -45,7 +45,9 @@ class Agent:
     mode_key = ""          # réglage du mode par défaut
     usage_key = ""         # réglage : minutes entre deux lectures des limites en tâche de fond
     logo_invert = False    # logo noir : inversé en thème sombre
-    remote_control = False
+    remote_control = False  # session pilotable à distance (commande /remote-control dans le TUI)
+    rc_home = ""           # site où l'on retrouve les sessions pilotables
+    rc_site = ""           # son nom court, pour les boutons
     report_mode = ""       # mode « lecture » (rapport de nettoyage, message de commit)
     trust_files = ()       # fichiers d'un dépôt qui font exécuter quelque chose à l'agent
     _MODES = []
@@ -67,8 +69,12 @@ class Agent:
         return m if m in self.mode_ids() else "auto"
 
     # Session interactive (tmux) et tâches de fond
-    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None):
+    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None, rc=False):
         raise NotImplementedError
+
+    def rc_state(self, screen):
+        """Remote Control lu à l'écran : (lien affiché ou "", actif ? True/False/None si rien de lisible)."""
+        return "", None
 
     def exec_cmd(self, path, mode=None):
         raise NotImplementedError
@@ -120,6 +126,7 @@ class Agent:
         return {"id": self.id, "label": self.label, "short": self.short, "available": self.available(),
                 "bin": self.bin(), "modes": self.modes(), "default_mode": self.default_mode(),
                 "logo_invert": self.logo_invert, "remote_control": self.remote_control,
+                "rc_home": self.rc_home, "rc_site": self.rc_site,
                 "report_mode": self.report_mode, "usage": self.has_usage()}
 
 
@@ -132,6 +139,8 @@ class Claude(Agent):
     mode_key = "default_mode"
     usage_key = "usage_every"
     remote_control = True
+    rc_home = "https://claude.ai/code"
+    rc_site = "claude.ai"
     report_mode = "plan"
     trust_files = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")
     _MODES = [
@@ -221,7 +230,7 @@ class Codex(Agent):
         from . import codex
         return codex.default_mode()
 
-    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None):
+    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None, rc=False):
         from . import codex
         # `codex resume --last` sans session interactive passée dans ce dossier s'arrête sur une erreur :
         # on démarre alors une session neuve.
@@ -305,6 +314,9 @@ class Antigravity(Agent):
     bin_key = "antigravity_bin"
     mode_key = "antigravity_default_mode"
     usage_key = "antigravity_usage_every"
+    remote_control = True
+    rc_home = "https://antigravity.google.com"
+    rc_site = "antigravity.google.com"
     report_mode = "plan"
     trust_files = (".agents/hooks.json", ".agents/mcp_config.json", ".agents/plugins")
     _MODES = [
@@ -338,9 +350,13 @@ class Antigravity(Agent):
         from . import antigravity
         return antigravity.default_mode()
 
-    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None):
+    def interactive_cmd(self, path, mode=None, cont=False, resume_id=None, rc=False):
         from . import antigravity
-        return antigravity.cmd_interactive(path, mode, cont, resume_id)
+        return antigravity.cmd_interactive(path, mode, cont, resume_id, rc)
+
+    def rc_state(self, screen):
+        from . import antigravity
+        return antigravity.rc_state(screen)
 
     def exec_cmd(self, path, mode=None):
         from . import antigravity

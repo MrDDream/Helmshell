@@ -76,15 +76,39 @@ def _settings():
     return json.dumps({"statusLine": sl}, separators=(",", ":"))
 
 
-def cmd_interactive(path, mode=None, cont=False, resume_id=None):
+def cmd_interactive(path, mode=None, cont=False, resume_id=None, rc=False):
     """Commande du TUI. Reprise : --conversation <id>, ou --continue (dernière conversation du dossier, seulement
-    s'il y en a une : sinon une session neuve)."""
+    s'il y en a une : sinon une session neuve). rc : Remote Control dès le démarrage."""
     cmd = [bin()] + MODES[_mode(mode)]
     if resume_id:
         cmd += ["--conversation", str(resume_id)]
     elif cont and has_conversation(path):
         cmd.append("--continue")
+    if rc:
+        cmd.append("--remote-control")
     return cmd + ["--settings", _settings()]
+
+
+# --- Remote Control ----------------------------------------------------------------
+# `/remote-control` (ou `agy --remote-control`) ouvre la session à antigravity.google.com ; agy l'annonce :
+#   Remote control on for this session.
+#   Open https://antigravity.google.com/r/<instance>[?p=c%2F<conversation>] on another device to take over.
+# `/remote-control off` : « Remote control off. This machine is no longer reachable from other devices. »
+# `/remote-control` sans argument active (ce n'est pas une bascule).
+RC_URL_RE = re.compile(r"https://antigravity\.google\.com/r/[^\s'\"<>)\]│]+")
+RC_EVENT_RE = re.compile(r"Remote control (on|off)\b", re.I)
+
+
+def rc_state(screen):
+    """(dernier lien affiché, actif ?) d'après le dernier message Remote Control de l'écran ; None si aucun."""
+    ev = list(RC_EVENT_RE.finditer(screen or ""))
+    if not ev:
+        return "", None
+    last = ev[-1]
+    if last.group(1).lower() == "off":
+        return "", False
+    urls = RC_URL_RE.findall(screen[last.end():])
+    return (urls[0].rstrip(".,") if urls else ""), True
 
 
 def cmd_exec(path, mode=None):

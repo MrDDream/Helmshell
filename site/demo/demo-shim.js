@@ -363,12 +363,14 @@
   }
 
   /* ------------------------------------------------------- agents & sessions */
+  // Lien Remote Control d'Antigravity (fictif) : antigravity.google.com/r/<instance>
+  const agyRcUrl = (p) => `https://antigravity.google.com/r/${D.hex(`agy-rc-${p.slug}`, 8)}-demo-v2`;
   function agentsInfo() {
     return { default_agent: S.settings.default_agent || 'claude', setting: S.settings.default_agent || '',
       agents: [
-        { id: 'claude', label: 'Claude Code', available: true, bin: S.settings.claude_bin, modes: modeList(MODES_CLAUDE), default_mode: S.settings.default_mode },
+        { id: 'claude', label: 'Claude Code', available: true, bin: S.settings.claude_bin, modes: modeList(MODES_CLAUDE), default_mode: S.settings.default_mode, remote_control: true, rc_home: 'https://claude.ai/code', rc_site: 'claude.ai' },
         { id: 'codex', label: 'Codex', short: 'Codex', available: true, bin: S.settings.codex_bin, modes: modeList(MODES_CODEX), default_mode: S.settings.codex_default_mode, logo_invert: true, remote_control: false, report_mode: 'read-only', usage: true },
-        { id: 'antigravity', label: 'Antigravity', short: 'Antigravity', available: true, bin: S.settings.antigravity_bin, modes: modeList(MODES_AGY), default_mode: S.settings.antigravity_default_mode, logo_invert: false, remote_control: false, report_mode: 'plan', usage: true },
+        { id: 'antigravity', label: 'Antigravity', short: 'Antigravity', available: true, bin: S.settings.antigravity_bin, modes: modeList(MODES_AGY), default_mode: S.settings.antigravity_default_mode, logo_invert: false, remote_control: true, rc_home: 'https://antigravity.google.com', rc_site: 'antigravity.google.com', report_mode: 'plan', usage: true },
       ] };
   }
   const repoName = (slug, agent, branch) => `${OTHER[agent] ? OTHER[agent].prefix : ''}${slug}${branch ? `@${branch.replace(/[^A-Za-z0-9_-]/g, '_')}` : ''}`;
@@ -391,7 +393,7 @@
     const name = repoName(p.slug, agent, branch);
     const r = repoSession(p, agent, branch);
     if (!r) return { exists: false, name, claude: false, alive: false, url: '', rc: false, branch: branch || null, agent };
-    if (OTHER[agent]) return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? OTHER[agent].cmd : 'zsh', created: r.created, url: '', rc: false, status: r.alive ? (r.status || '') : '', since: 0, context: r.alive ? (r.context || null) : null };
+    if (OTHER[agent]) return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? OTHER[agent].cmd : 'zsh', created: r.created, url: r.alive && r.rc ? agyRcUrl(p) : '', rc: !!(r.alive && r.rc), status: r.alive ? (r.status || '') : '', since: 0, context: r.alive ? (r.context || null) : null };
     const url = r.rc ? (r.url || `https://claude.ai/code/session_01${D.hex(`rc-${p.slug}`, 22)}`) : '';
     return { exists: true, name, branch: branch || null, agent, claude: r.alive, alive: r.alive, command: r.alive ? 'claude' : 'zsh', created: r.created,
       url, rc: r.alive && r.rc, status: r.alive ? r.status : '', since: r.alive ? r.since : 0, context: r.alive ? r.context : null };
@@ -1019,7 +1021,7 @@
     const cur = repoSession(p, agent, branch);
     if (cur && cur.alive) err(branch ? L(`${shortOf(agent)} est déjà ouvert sur la branche ${branch}`, `${shortOf(agent)} is already open on branch ${branch}`)
       : L(`${shortOf(agent)} est déjà ouvert dans ce projet`, `${shortOf(agent)} is already open in this project`));
-    setRepoSession(p, agent, branch, { alive: true, status: 'idle', rc: agent === 'claude' && !!b.rc, created: cur ? cur.created : now(), since: now(), fresh: true,
+    setRepoSession(p, agent, branch, { alive: true, status: 'idle', rc: agent !== 'codex' && !!b.rc, created: cur ? cur.created : now(), since: now(), fresh: true,
       context: agent === 'claude' ? { used: 3.1, size: 200000, tokens: 6200 } : null, mode: b.mode || '' });
     log(L(`Session tmux « ${repoName(p.slug, agent, branch)} » ouverte (${p.name})`, `tmux session "${repoName(p.slug, agent, branch)}" opened (${p.name})`), 'claude', p.slug);
     return repoState(p, branch, agent);
@@ -1039,10 +1041,12 @@
     const p = proj(m.slug), agent = agentQ(q), branch = q.get('branch') || null;
     let r = repoSession(p, agent, branch);
     if (m.act === 'rc') {
-      if (agent !== 'claude') err(L('Remote Control n\'existe que pour Claude Code', 'Remote Control only exists for Claude Code'));
+      if (agent === 'codex') err(L('Codex n\'a pas de Remote Control', 'Codex has no Remote Control'));
       if (!r) { r = { alive: true, status: 'idle', created: now(), since: now(), context: { used: 3.1, size: 200000, tokens: 6200 } }; setRepoSession(p, agent, branch, r); }
       r.alive = true; r.rc = true;
-      pushToLive(repoName(p.slug, agent, branch), `\r\n\x1b[38;5;209m⏺\x1b[0m /remote-control\r\n  ⎿  Remote Control active · https://claude.ai/code/session_01${D.hex(`rc-${p.slug}`, 22)}\r\n`);
+      pushToLive(repoName(p.slug, agent, branch), agent === 'antigravity'
+        ? `\r\n> /remote-control\r\n  ⎿  Remote control on for this session.\r\n     Open ${agyRcUrl(p)} on another device to take over.\r\n`
+        : `\r\n\x1b[38;5;209m⏺\x1b[0m /remote-control\r\n  ⎿  Remote Control active · https://claude.ai/code/session_01${D.hex(`rc-${p.slug}`, 22)}\r\n`);
     } else if (m.act === 'restart') {
       if (!r) { r = { created: now() }; setRepoSession(p, agent, branch, r); }
       Object.assign(r, { alive: true, status: 'idle', since: now(), context: agent === 'claude' ? { used: 3.1, size: 200000, tokens: 6200 } : null });
